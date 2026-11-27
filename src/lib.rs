@@ -432,4 +432,110 @@ mod tests {
             .join()
             .expect("join test thread");
     }
+
+    #[test]
+    fn all_channel_configs_mixed_and_hoa_orders_map_cleanly() {
+        use avs3a::header::{AudioCodecId, BitDepth, ChannelConfig, NnType, SoundBedType};
+        use bridge_api::RChannelLabel::*;
+
+        let expected: &[(ChannelConfig, &[RChannelLabel])] = &[
+            (ChannelConfig::Mono, &[C]),
+            (ChannelConfig::Stereo, &[L, R]),
+            (ChannelConfig::Mc4_0, &[L, R, Ls, Rs]),
+            (ChannelConfig::Mc5_1, &[L, R, C, LFE, Ls, Rs]),
+            (ChannelConfig::Mc5_1_2, &[L, R, C, LFE, Ls, Rs, Tfl, Tfr]),
+            (ChannelConfig::Mc5_1_4, &[L, R, C, LFE, Ls, Rs, Tfl, Tfr, Tbl, Tbr]),
+            (ChannelConfig::Mc7_1, &[L, R, C, LFE, Lb, Rb, Ls, Rs]),
+            (ChannelConfig::Mc7_1_2, &[L, R, C, LFE, Lb, Rb, Ls, Rs, Tfl, Tfr]),
+            (ChannelConfig::Mc7_1_4, &[L, R, C, LFE, Lb, Rb, Ls, Rs, Tfl, Tfr, Tbl, Tbr]),
+            (ChannelConfig::Mc10_2, &[L, R, C, LFE, Lb, Rb, Ls, Rs, Tfl, Tfr, Tbl, Tbr]),
+            (ChannelConfig::Mc22_2, &[
+                L, R, C, LFE, Lb, Rb, Lsc, Rsc, Ls, Rs, LFE2, C, Tfl, Tfr, Tfc, Tc, Tbl, Tbr,
+                Tsl, Tsr, Tbc, Bfl, Bfr, Bfc,
+            ]),
+            (ChannelConfig::Hoa1, &hoa_bed::HOA_BED_LABELS),
+            (ChannelConfig::Hoa2, &hoa_bed::HOA_BED_LABELS),
+            (ChannelConfig::Hoa3, &hoa_bed::HOA_BED_LABELS),
+        ];
+
+        for &(cfg, want) in expected {
+            let hdr = FrameHeader {
+                codec_id: AudioCodecId::Avs3P3,
+                nn_type: NnType::Main,
+                profile: if matches!(cfg, ChannelConfig::Hoa1 | ChannelConfig::Hoa2 | ChannelConfig::Hoa3) {
+                    CodecProfile::Hoa
+                } else {
+                    CodecProfile::ChannelBased
+                },
+                sample_rate: 48_000,
+                bit_depth: BitDepth::TwentyFour,
+                channel_config: Some(cfg),
+                sound_bed_type: None,
+                hoa_order: match cfg {
+                    ChannelConfig::Hoa1 => Some(1),
+                    ChannelConfig::Hoa2 => Some(2),
+                    ChannelConfig::Hoa3 => Some(3),
+                    _ => None,
+                },
+                objects: 0,
+                bed_channels: cfg.channels(),
+                channels: cfg.channels(),
+                has_lfe: cfg.has_lfe(),
+                bed_bitrate: None,
+                object_bitrate: None,
+                bitrate: 256_000,
+                crc: 0,
+                header_len: 7,
+                payload_bits: 0,
+                payload_len: 0,
+                frame_len: 0,
+                samples_per_channel: 1024,
+            };
+            assert_eq!(metadata::build_channel_labels(&hdr).as_slice(), want, "cfg={cfg:?}");
+        }
+
+        // Mixed: 5.1.4 bed + 4 dynamic objects
+        let mixed = FrameHeader {
+            codec_id: AudioCodecId::Avs3P3,
+            nn_type: NnType::LowComplexity,
+            profile: CodecProfile::Mixed,
+            sample_rate: 48_000,
+            bit_depth: BitDepth::Sixteen,
+            channel_config: Some(ChannelConfig::Mc5_1_4),
+            sound_bed_type: Some(SoundBedType::ChannelBed),
+            hoa_order: None,
+            objects: 4,
+            bed_channels: 10,
+            channels: 14,
+            has_lfe: true,
+            bed_bitrate: None,
+            object_bitrate: None,
+            bitrate: 704_000,
+            crc: 0,
+            header_len: 9,
+            payload_bits: 0,
+            payload_len: 0,
+            frame_len: 0,
+            samples_per_channel: 1024,
+        };
+        let mixed_labels = metadata::build_channel_labels(&mixed);
+        assert_eq!(mixed_labels.len(), 14);
+        assert_eq!(&mixed_labels[10..], &[Object, Object, Object, Object]);
+        assert_eq!(metadata::source_label_for_header(&mixed), "Audio Vivid Mix (5.1.4 + 4 obj)");
+
+        // HOA1, HOA2, HOA3 projection & fixed speaker poses
+        assert_eq!(hoa_bed::hoa_bed_poses().len(), 11);
+        for order in [1u8, 2, 3] {
+            let acn_ch = usize::from(order + 1) * usize::from(order + 1);
+            let mut acn = vec![0.0f32; acn_ch];
+            acn[0] = 1.0; // W
+            acn[1] = 0.5; // Y (left-right)
+            let proj = HoaBedProjector::new(order);
+            let mut bed = Vec::new();
+            proj.project(&acn, 1, &mut bed);
+            assert_eq!(bed.len(), 12);
+            assert_eq!(bed[3], 0.0); // LFE silent
+            assert!(bed[0] > bed[1], "HOA{order} +Y must steer left > right");
+        }
+    }
 }
