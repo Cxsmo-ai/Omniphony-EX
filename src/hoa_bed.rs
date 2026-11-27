@@ -97,7 +97,6 @@ fn sn3d_acn_basis(az_deg: f32, el_deg: f32, order: u8) -> [f32; 16] {
 
 /// Precomputed decoding matrix: `[speaker_idx 0..12][acn_idx 0..16]`.
 pub struct HoaBedProjector {
-    order: u8,
     acn_channels: usize,
     matrix: [[f32; 16]; 12],
 }
@@ -118,14 +117,9 @@ impl HoaBedProjector {
             }
         }
         Self {
-            order: clamped_order,
             acn_channels,
             matrix,
         }
-    }
-
-    pub fn order(&self) -> u8 {
-        self.order
     }
 
     /// Project interleaved ACN `f32` samples (`samples_per_ch * acn_channels`) into

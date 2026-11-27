@@ -17,7 +17,7 @@ pub fn probe_raw(data: &[u8]) -> RProbe {
                 RProbe::pending(info.offset as u32, info.header.frame_len as u32)
             }
         }
-        Err(HeaderError::NeedMoreData { needed }) => RProbe::pending(0, needed as u32),
+        Err(HeaderError::NeedMoreData { needed, .. }) => RProbe::pending(0, needed as u32),
         Err(_) => RProbe::none(limit as u32),
     }
 }

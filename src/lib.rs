@@ -10,7 +10,8 @@ use abi_stable::{
 };
 use avs3a::decode::{BuiltinDecoder, FLOAT_FULL_SCALE};
 use avs3a::header::{CodecProfile, FrameHeader};
-use avs3a::stream::{EncodedFrame, FrameStream, StreamEvent, parse_sample};
+use avs3a::mp4::parse_sample;
+use avs3a::stream::{EncodedFrame, FrameStream, StreamEvent};
 use bridge_api::{
     BridgeLib, BridgeLibRef, FormatBridge, FormatBridge_TO, I32_PCM_FULL_SCALE, RChannelLabel,
     RChannelPose, RCoordinateFormat, RDecodedFrame, RInputTransport, RProbe, RPushResult,
@@ -306,7 +307,7 @@ impl FormatBridge for Av3aBridge {
                 self.input_codec = value.as_str().to_ascii_lowercase();
                 true
             }
-            "omniphony.input_pts_us" | "omniphony.input_keyframe" => true,
+            "presentation" | "omniphony.input_pts_us" | "omniphony.input_keyframe" => true,
             _ => false,
         }
     }
@@ -387,4 +388,48 @@ pub fn get_library() -> BridgeLibRef {
         input_codecs,
     }
     .leak_into_prefix()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn decodes_real_av3a_fixture_through_bridge() {
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(|| {
+                let fixture = Path::new("../avs3a-rust/tests/fixtures/test.av3a");
+                let data = std::fs::read(fixture).expect("test.av3a fixture");
+                assert_eq!(probe::probe_raw(&data).verdict, bridge_api::RProbeVerdict::Claim);
+
+                let mut bridge = Av3aBridge::new(false);
+                assert!(bridge.configure(RStr::from("input_codec"), RStr::from("av3a")));
+                assert!(bridge.configure(RStr::from("presentation"), RStr::from("best")));
+
+                let mut decoded_frames = 0usize;
+                let mut non_zero = false;
+                for chunk in data.chunks(512) {
+                    let res = bridge.push_packet(RSlice::from_slice(chunk), RInputTransport::Raw, 0);
+                    assert!(res.error_message.is_empty());
+                    for f in res.frames.iter() {
+                        decoded_frames += 1;
+                        assert_eq!(f.sampling_frequency, 44_100);
+                        assert_eq!(f.channel_count, 12);
+                        if f.pcm.iter().any(|&s| s != 0) {
+                            non_zero = true;
+                        }
+                    }
+                }
+                assert!(bridge.is_ready());
+                assert!(decoded_frames > 0);
+                assert!(non_zero);
+                assert_eq!(bridge.source_family().as_str(), "av3a");
+                assert_eq!(bridge.source_label().as_str(), "Audio Vivid 7.1.4");
+            })
+            .expect("spawn test thread")
+            .join()
+            .expect("join test thread");
+    }
 }

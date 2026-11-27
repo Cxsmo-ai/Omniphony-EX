@@ -1,8 +1,6 @@
 use abi_stable::std_types::{RString, RVec};
 use avs3a::header::{ChannelConfig, CodecProfile, FrameHeader, SoundBedType};
-use avs3a::metadata_values::{
-    DynamicObjectExtent, DynamicObjectPosition, FrameMetadata, MetadataGainUnit,
-};
+use avs3a::metadata::{DynamicObjectExtent, DynamicObjectPosition, FrameMetadata};
 use bridge_api::{
     RChannelLabel, RCoordinateFormat, REvent, RMetadataFrame, RNameUpdate, RObjectChannel,
 };
