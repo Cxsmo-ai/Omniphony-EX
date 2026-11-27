@@ -1,0 +1,390 @@
+//! Omniphony `bridge_api` 0.7.0 plugin for AVS3-P3 / Audio Vivid (`AV3A`).
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use abi_stable::{
+    export_root_module,
+    prefix_type::PrefixTypeTrait,
+    sabi_trait::prelude::TD_Opaque,
+    std_types::{ROption, RSlice, RStr, RString, RVec},
+};
+use avs3a::decode::{BuiltinDecoder, FLOAT_FULL_SCALE};
+use avs3a::header::{CodecProfile, FrameHeader};
+use avs3a::stream::{EncodedFrame, FrameStream, StreamEvent, parse_sample};
+use bridge_api::{
+    BridgeLib, BridgeLibRef, FormatBridge, FormatBridge_TO, I32_PCM_FULL_SCALE, RChannelLabel,
+    RChannelPose, RCoordinateFormat, RDecodedFrame, RInputTransport, RProbe, RPushResult,
+    RSourceFamily, RVbapCartesianDefaults, RVbapTableMode,
+};
+
+mod hoa_bed;
+mod metadata;
+mod probe;
+
+use hoa_bed::HoaBedProjector;
+
+pub struct Av3aBridge {
+    strict: bool,
+    stream: FrameStream,
+    decoder: Option<BuiltinDecoder>,
+    hoa_projector: Option<HoaBedProjector>,
+    float_buf: Vec<f32>,
+    hoa_bed_buf: Vec<f32>,
+    decoded_samples: u64,
+    ready: bool,
+    has_objects: bool,
+    last_labels: Vec<RChannelLabel>,
+    source_label: String,
+    declarations_pending: bool,
+    input_codec: String,
+}
+
+impl Av3aBridge {
+    pub fn new(strict: bool) -> Self {
+        Self {
+            strict,
+            stream: FrameStream::new(),
+            decoder: None,
+            hoa_projector: None,
+            float_buf: Vec::new(),
+            hoa_bed_buf: Vec::new(),
+            decoded_samples: 0,
+            ready: false,
+            has_objects: false,
+            last_labels: Vec::new(),
+            source_label: "Audio Vivid".to_owned(),
+            declarations_pending: true,
+            input_codec: String::new(),
+        }
+    }
+
+    fn reset_internal(&mut self) {
+        self.stream = FrameStream::new();
+        if let Some(dec) = self.decoder.as_mut() {
+            let _ = dec.reset();
+        }
+        self.declarations_pending = true;
+    }
+
+    fn ensure_decoder(&mut self, header: &FrameHeader) -> Result<bool, String> {
+        let needs_recreate = match self.decoder.as_ref() {
+            None => true,
+            Some(dec) => {
+                let cfg = dec.config();
+                cfg.sample_rate != header.sample_rate
+                    || cfg.profile != header.profile
+                    || cfg.channel_config != header.channel_config
+                    || cfg.objects != header.objects
+                    || cfg.bed_channels != header.bed_channels
+                    || cfg.hoa_order != header.hoa_order
+            }
+        };
+
+        if !needs_recreate {
+            return Ok(false);
+        }
+
+        let dec = BuiltinDecoder::configure(header).map_err(|e| format!("av3a configure: {e}"))?;
+        self.hoa_projector = if header.profile == CodecProfile::Hoa {
+            Some(HoaBedProjector::new(header.hoa_order.unwrap_or(1)))
+        } else {
+            None
+        };
+        self.decoder = Some(dec);
+        self.declarations_pending = true;
+        Ok(true)
+    }
+
+    fn decode_one_frame(&mut self, frame: &EncodedFrame) -> Result<RDecodedFrame, String> {
+        let header = *frame.header();
+        let new_segment = self.ensure_decoder(&header)?;
+        let dec = self
+            .decoder
+            .as_mut()
+            .ok_or_else(|| "av3a decoder missing".to_owned())?;
+
+        let sample_count = dec
+            .sample_count()
+            .map_err(|e| format!("av3a sample_count: {e}"))?;
+        self.float_buf.resize(sample_count, 0.0);
+        dec.decode_into_f32(frame, &mut self.float_buf)
+            .map_err(|e| format!("av3a decode: {e}"))?;
+
+        let samples_per_ch = usize::try_from(header.samples_per_channel).unwrap_or(1024);
+        let pcm_f32: &[f32] = if let Some(proj) = self.hoa_projector.as_ref() {
+            proj.project(&self.float_buf, samples_per_ch, &mut self.hoa_bed_buf);
+            &self.hoa_bed_buf
+        } else {
+            &self.float_buf
+        };
+
+        let scale = (I32_PCM_FULL_SCALE as f32) / FLOAT_FULL_SCALE;
+        let mut pcm = RVec::with_capacity(pcm_f32.len());
+        for &s in pcm_f32 {
+            let scaled = (s * scale).round();
+            let clamped = scaled.clamp(-(I32_PCM_FULL_SCALE as f32), (I32_PCM_FULL_SCALE - 1) as f32);
+            pcm.push(clamped as i32);
+        }
+
+        let labels = metadata::build_channel_labels(&header);
+        let channel_count = labels.len() as u32;
+        if labels != self.last_labels {
+            self.last_labels = labels.clone();
+            self.declarations_pending = true;
+        }
+
+        self.has_objects = header.profile == CodecProfile::Mixed && header.objects > 0;
+        self.source_label = metadata::source_label_for_header(&header);
+        self.ready = true;
+
+        let sample_pos = self.decoded_samples;
+        self.decoded_samples = self.decoded_samples.saturating_add(samples_per_ch as u64);
+
+        let mut r_labels = RVec::with_capacity(labels.len());
+        r_labels.extend(labels);
+
+        let mut r_metadata = RVec::new();
+        if let Some(meta_frame) = metadata::build_metadata_frame(
+            &header,
+            dec.last_metadata_values(),
+            sample_pos,
+            self.declarations_pending,
+        ) {
+            r_metadata.push(meta_frame);
+            self.declarations_pending = false;
+        }
+
+        let dialogue_level = dec
+            .last_metadata_values()
+            .and_then(|m| m.static_metadata())
+            .and_then(|s| s.basic.programme.loudness)
+            .and_then(|l| l.dialogue_loudness)
+            .map(|d| d.round().clamp(-128.0, 127.0) as i8);
+
+        Ok(RDecodedFrame {
+            sampling_frequency: header.sample_rate,
+            sample_count: samples_per_ch as u32,
+            channel_count,
+            pcm,
+            channel_labels: r_labels,
+            metadata: r_metadata,
+            drc_gain: 1.0,
+            drc_ramp_duration: 0,
+            dialogue_level: match dialogue_level {
+                Some(v) => ROption::RSome(v),
+                None => ROption::RNone,
+            },
+            is_new_segment: new_segment,
+        })
+    }
+
+    fn push_packet_inner(&mut self, data: &[u8], transport: RInputTransport) -> RPushResult {
+        if transport != RInputTransport::Raw || data.is_empty() {
+            return RPushResult {
+                frames: RVec::new(),
+                error_message: RString::new(),
+                did_reset: false,
+            };
+        }
+
+        let mut out_frames = RVec::new();
+
+        // Fast path: container-framed single AV3A access unit (e.g. MP4 av3a sample).
+        if self.stream.buffered_len() == 0 {
+            if let Ok(frame) = parse_sample(data, 0) {
+                match self.decode_one_frame(&frame) {
+                    Ok(decoded) => {
+                        out_frames.push(decoded);
+                        return RPushResult {
+                            frames: out_frames,
+                            error_message: RString::new(),
+                            did_reset: false,
+                        };
+                    }
+                    Err(err) => {
+                        self.reset_internal();
+                        return RPushResult {
+                            frames: RVec::new(),
+                            error_message: if self.strict {
+                                RString::from(err)
+                            } else {
+                                RString::new()
+                            },
+                            did_reset: true,
+                        };
+                    }
+                }
+            }
+        }
+
+        // Elementary-stream path: frame arbitrary byte chunks with FrameStream.
+        let events = match self.stream.push(data) {
+            Ok(ev) => ev,
+            Err(err) => {
+                self.reset_internal();
+                return RPushResult {
+                    frames: RVec::new(),
+                    error_message: if self.strict {
+                        RString::from(format!("av3a stream: {err}"))
+                    } else {
+                        RString::new()
+                    },
+                    did_reset: true,
+                };
+            }
+        };
+
+        for event in events {
+            if let StreamEvent::Frame(frame) = event {
+                match self.decode_one_frame(&frame) {
+                    Ok(decoded) => out_frames.push(decoded),
+                    Err(err) => {
+                        self.reset_internal();
+                        return RPushResult {
+                            frames: out_frames,
+                            error_message: if self.strict {
+                                RString::from(err)
+                            } else {
+                                RString::new()
+                            },
+                            did_reset: true,
+                        };
+                    }
+                }
+            }
+        }
+
+        RPushResult {
+            frames: out_frames,
+            error_message: RString::new(),
+            did_reset: false,
+        }
+    }
+}
+
+impl FormatBridge for Av3aBridge {
+    fn push_packet(
+        &mut self,
+        data: RSlice<'_, u8>,
+        transport: RInputTransport,
+        _data_type: u8,
+    ) -> RPushResult {
+        match catch_unwind(AssertUnwindSafe(|| {
+            self.push_packet_inner(data.as_slice(), transport)
+        })) {
+            Ok(res) => res,
+            Err(_) => {
+                self.reset_internal();
+                RPushResult {
+                    frames: RVec::new(),
+                    error_message: if self.strict {
+                        RString::from("panic inside av3a bridge")
+                    } else {
+                        RString::new()
+                    },
+                    did_reset: true,
+                }
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        let _ = catch_unwind(AssertUnwindSafe(|| self.reset_internal()));
+    }
+
+    fn is_ready(&self) -> bool {
+        self.ready
+    }
+
+    fn has_objects(&self) -> bool {
+        self.has_objects
+    }
+
+    fn configure(&mut self, key: RStr<'_>, value: RStr<'_>) -> bool {
+        match key.as_str() {
+            "input_codec" => {
+                self.input_codec = value.as_str().to_ascii_lowercase();
+                true
+            }
+            "omniphony.input_pts_us" | "omniphony.input_keyframe" => true,
+            _ => false,
+        }
+    }
+
+    fn coordinate_format(&self) -> RCoordinateFormat {
+        metadata::coordinate_format()
+    }
+
+    fn vbap_cartesian_defaults(&self) -> RVbapCartesianDefaults {
+        RVbapCartesianDefaults::BALANCED
+    }
+
+    fn preferred_vbap_table_mode(&self) -> RVbapTableMode {
+        RVbapTableMode::Polar
+    }
+
+    fn supported_drc_modes(&self) -> RVec<RString> {
+        RVec::new()
+    }
+
+    fn set_drc_mode(&mut self, _mode: RStr<'_>) -> bool {
+        false
+    }
+
+    fn fixed_channel_poses(&self) -> RVec<RChannelPose> {
+        if self.hoa_projector.is_some() {
+            let mut out = RVec::new();
+            out.extend(hoa_bed::hoa_bed_poses());
+            out
+        } else {
+            RVec::new()
+        }
+    }
+
+    fn source_family(&self) -> RString {
+        RString::from("av3a")
+    }
+
+    fn source_label(&self) -> RString {
+        RString::from(self.source_label.as_str())
+    }
+}
+
+extern "C" fn new_bridge(strict: bool) -> bridge_api::FormatBridgeBox {
+    FormatBridge_TO::from_value(Av3aBridge::new(strict), TD_Opaque)
+}
+
+extern "C" fn set_host_log_sink(_sink: usize) {}
+
+extern "C" fn source_families() -> RVec<RSourceFamily> {
+    let mut families = RVec::new();
+    families.push(RSourceFamily {
+        name: RString::from("av3a"),
+        label: RString::from("Audio Vivid (AV3A)"),
+        default_mode: RString::from("sphere"),
+    });
+    families
+}
+
+extern "C" fn probe_fn(data: RSlice<'_, u8>, transport: RInputTransport, data_type: u8) -> RProbe {
+    probe::probe_input(data.as_slice(), transport, data_type)
+}
+
+extern "C" fn input_codecs() -> RVec<RString> {
+    let mut codecs = RVec::new();
+    codecs.push(RString::from("av3a"));
+    codecs.push(RString::from("avs3a"));
+    codecs
+}
+
+#[export_root_module]
+pub fn get_library() -> BridgeLibRef {
+    BridgeLib {
+        new_bridge,
+        set_host_log_sink,
+        source_families,
+        probe: probe_fn,
+        input_codecs,
+    }
+    .leak_into_prefix()
+}
