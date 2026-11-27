@@ -83,9 +83,31 @@ fn linear_to_db_i8(linear: f32) -> i8 {
     db.round().clamp(-128.0, 127.0) as i8
 }
 
+/// Convert AVS3-P3 `DynamicObjectPosition` to Omniphony Cartesian `[x, y, z]`
+/// (`+X` right, `+Y` front, `+Z` up) so all `orender` bridges share one format.
+fn to_omniphony_cartesian(pos: DynamicObjectPosition) -> [f64; 3] {
+    match pos {
+        DynamicObjectPosition::Polar {
+            azimuth,
+            elevation,
+            distance,
+        } => {
+            let az_omni = f64::from(-azimuth).to_radians();
+            let el = f64::from(elevation).to_radians();
+            let d = f64::from(distance.max(0.0));
+            let cos_el = el.cos();
+            [d * cos_el * az_omni.sin(), d * cos_el * az_omni.cos(), d * el.sin()]
+        }
+        DynamicObjectPosition::Cartesian { x, y, z } => {
+            [f64::from(x), f64::from(y), f64::from(z)]
+        }
+    }
+}
+
 /// Convert AVS3-P3 `DynamicObjectPosition` to Omniphony polar `[azimuth_deg, elevation_deg, distance]`.
 /// AVS3-P3 polar uses ADM convention (positive azimuth = left, negative = right).
 /// Omniphony polar uses negative = left, positive = right.
+#[allow(dead_code)]
 fn to_omniphony_polar(pos: DynamicObjectPosition) -> [f64; 3] {
     match pos {
         DynamicObjectPosition::Polar {
@@ -201,7 +223,7 @@ pub fn build_metadata_frame(
                 };
                 (
                     true,
-                    to_omniphony_polar(l1.position),
+                    to_omniphony_cartesian(l1.position),
                     to_omniphony_size(l1.extent),
                     gain,
                     ramp,
@@ -237,7 +259,7 @@ pub fn build_metadata_frame(
 }
 
 pub fn coordinate_format() -> RCoordinateFormat {
-    RCoordinateFormat::Polar
+    RCoordinateFormat::Cartesian
 }
 
 #[cfg(test)]
@@ -253,5 +275,14 @@ mod tests {
             distance: 1.0,
         });
         assert_eq!(p, [-30.0, 15.0, 1.0]);
+
+        let c = to_omniphony_cartesian(DynamicObjectPosition::Polar {
+            azimuth: 30.0,
+            elevation: 0.0,
+            distance: 1.0,
+        });
+        assert!((c[0] - (-0.5)).abs() < 1e-6);
+        assert!((c[1] - (3.0_f64.sqrt() / 2.0)).abs() < 1e-6);
+        assert!(c[2].abs() < 1e-6);
     }
 }

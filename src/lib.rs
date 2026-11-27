@@ -321,7 +321,7 @@ impl FormatBridge for Av3aBridge {
     }
 
     fn preferred_vbap_table_mode(&self) -> RVbapTableMode {
-        RVbapTableMode::Polar
+        RVbapTableMode::Cartesian
     }
 
     fn supported_drc_modes(&self) -> RVec<RString> {
