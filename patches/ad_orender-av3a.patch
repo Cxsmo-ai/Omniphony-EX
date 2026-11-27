@@ -1,0 +1,22 @@
+--- a/audio/decode/ad_orender.c
++++ b/audio/decode/ad_orender.c
+@@ -1269,6 +1269,8 @@
+         p->orender_desc = "DTS";
+     else if (p->iamf)
+         p->orender_desc = "IAMF";
++    else if (strcmp(codec->codec, "av3a") == 0 || strcmp(codec->codec, "avs3a") == 0)
++        p->orender_desc = "Audio Vivid";
+     else
+         p->orender_desc = "TrueHD";
+     codec->codec_desc = p->orender_desc;
+@@ -1298,6 +1300,10 @@
+                    "Spatial audio via liborender (VBAP object rendering)");
+     mp_add_decoder(list, "iamf", "orender",
+                    "Spatial audio via liborender (VBAP object rendering)");
++    mp_add_decoder(list, "av3a", "orender",
++                   "Audio Vivid (AVS3-P3) via av3a_bridge and liborender");
++    mp_add_decoder(list, "avs3a", "orender",
++                   "Audio Vivid (AVS3-P3) via av3a_bridge and liborender");
+ }
+ 
+ const struct mp_decoder_fns ad_orender = {

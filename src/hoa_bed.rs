@@ -150,3 +150,19 @@ impl HoaBedProjector {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hoa_bed_projector_preserves_omnidirectional_energy() {
+        let proj = HoaBedProjector::new(1);
+        let acn = [1.0f32, 0.0, 0.0, 0.0];
+        let mut bed = Vec::new();
+        proj.project(&acn, 1, &mut bed);
+        assert_eq!(bed.len(), 12);
+        assert_eq!(bed[3], 0.0); // LFE is silent
+        assert!(bed[0] > 0.0 && bed[1] > 0.0 && bed[2] > 0.0);
+    }
+}

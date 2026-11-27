@@ -241,3 +241,19 @@ pub fn build_metadata_frame(
 pub fn coordinate_format() -> RCoordinateFormat {
     RCoordinateFormat::Polar
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn polar_azimuth_sign_flips_adm_to_omniphony() {
+        // ADM +30 deg is left; Omniphony -30 deg is left.
+        let p = to_omniphony_polar(DynamicObjectPosition::Polar {
+            azimuth: 30.0,
+            elevation: 15.0,
+            distance: 1.0,
+        });
+        assert_eq!(p, [-30.0, 15.0, 1.0]);
+    }
+}
