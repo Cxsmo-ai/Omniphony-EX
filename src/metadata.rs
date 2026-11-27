@@ -18,7 +18,7 @@ pub fn channel_labels_for_config(cfg: ChannelConfig) -> Vec<RChannelLabel> {
         ChannelConfig::Mc7_1_2 => vec![L, R, C, LFE, Lb, Rb, Ls, Rs, Tfl, Tfr],
         ChannelConfig::Mc7_1_4 => vec![L, R, C, LFE, Lb, Rb, Ls, Rs, Tfl, Tfr, Tbl, Tbr],
         ChannelConfig::Mc10_2 => vec![
-            L, R, C, LFE, Lb, Rb, Ls, Rs, Tfl, Tfr, Tbl, Tbr,
+            L, R, C, LFE, LFE2, Lb, Rb, Ls, Rs, Tfl, Tfr, Tfc,
         ],
         ChannelConfig::Mc22_2 => vec![
             L, R, C, LFE, Lb, Rb, Lsc, Rsc, Ls, Rs, LFE2, C, Tfl, Tfr, Tfc, Tc, Tbl, Tbr,

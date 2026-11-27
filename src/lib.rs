@@ -448,7 +448,7 @@ mod tests {
             (ChannelConfig::Mc7_1, &[L, R, C, LFE, Lb, Rb, Ls, Rs]),
             (ChannelConfig::Mc7_1_2, &[L, R, C, LFE, Lb, Rb, Ls, Rs, Tfl, Tfr]),
             (ChannelConfig::Mc7_1_4, &[L, R, C, LFE, Lb, Rb, Ls, Rs, Tfl, Tfr, Tbl, Tbr]),
-            (ChannelConfig::Mc10_2, &[L, R, C, LFE, Lb, Rb, Ls, Rs, Tfl, Tfr, Tbl, Tbr]),
+            (ChannelConfig::Mc10_2, &[L, R, C, LFE, LFE2, Lb, Rb, Ls, Rs, Tfl, Tfr, Tfc]),
             (ChannelConfig::Mc22_2, &[
                 L, R, C, LFE, Lb, Rb, Lsc, Rsc, Ls, Rs, LFE2, C, Tfl, Tfr, Tfc, Tc, Tbl, Tbr,
                 Tsl, Tsr, Tbc, Bfl, Bfr, Bfc,
