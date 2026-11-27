@@ -14,8 +14,8 @@ use avs3a::mp4::parse_sample;
 use avs3a::stream::{EncodedFrame, FrameStream, StreamEvent};
 use bridge_api::{
     BridgeLib, BridgeLibRef, FormatBridge, FormatBridge_TO, I32_PCM_FULL_SCALE, RChannelLabel,
-    RChannelPose, RCoordinateFormat, RDecodedFrame, RInputTransport, RProbe, RPushResult,
-    RSourceFamily, RVbapCartesianDefaults, RVbapTableMode,
+    RChannelPose, RChannelTag, RCoordinateFormat, RDecodedFrame, RInputTransport, RProbe,
+    RPushResult, RSourceFamily, RVbapCartesianDefaults, RVbapTableMode,
 };
 
 mod hoa_bed;
@@ -35,6 +35,8 @@ pub struct Av3aBridge {
     ready: bool,
     has_objects: bool,
     last_labels: Vec<RChannelLabel>,
+    channel_tags: Vec<RChannelTag>,
+    fixed_poses: Vec<RChannelPose>,
     source_label: String,
     declarations_pending: bool,
     input_codec: String,
@@ -53,6 +55,8 @@ impl Av3aBridge {
             ready: false,
             has_objects: false,
             last_labels: Vec::new(),
+            channel_tags: Vec::new(),
+            fixed_poses: Vec::new(),
             source_label: "Audio Vivid".to_owned(),
             declarations_pending: true,
             input_codec: String::new(),
@@ -64,6 +68,8 @@ impl Av3aBridge {
         if let Some(dec) = self.decoder.as_mut() {
             let _ = dec.reset();
         }
+        self.channel_tags.clear();
+        self.fixed_poses.clear();
         self.declarations_pending = true;
     }
 
@@ -145,9 +151,13 @@ impl Av3aBridge {
         r_labels.extend(labels);
 
         let mut r_metadata = RVec::new();
+        let meta_values = dec.last_metadata_values();
+        self.channel_tags = metadata::build_channel_tags(&header, meta_values);
+        self.fixed_poses = metadata::build_fixed_channel_poses(&header, meta_values);
+
         if let Some(meta_frame) = metadata::build_metadata_frame(
             &header,
-            dec.last_metadata_values(),
+            meta_values,
             sample_pos,
             self.declarations_pending,
         ) {
@@ -155,11 +165,20 @@ impl Av3aBridge {
             self.declarations_pending = false;
         }
 
-        let dialogue_level = dec
-            .last_metadata_values()
+        let dialogue_level = meta_values
             .and_then(|m| m.static_metadata())
-            .and_then(|s| s.basic.programme.loudness)
-            .and_then(|l| l.dialogue_loudness)
+            .and_then(|s| {
+                s.basic
+                    .programme
+                    .loudness
+                    .and_then(|l| l.dialogue_loudness)
+                    .or_else(|| {
+                        s.basic
+                            .contents
+                            .iter()
+                            .find_map(|c| c.loudness.and_then(|l| l.dialogue_loudness))
+                    })
+            })
             .map(|d| d.round().clamp(-128.0, 127.0) as i8);
 
         Ok(RDecodedFrame {
@@ -333,13 +352,13 @@ impl FormatBridge for Av3aBridge {
     }
 
     fn fixed_channel_poses(&self) -> RVec<RChannelPose> {
+        let mut out = RVec::new();
         if self.hoa_projector.is_some() {
-            let mut out = RVec::new();
             out.extend(hoa_bed::hoa_bed_poses());
-            out
         } else {
-            RVec::new()
+            out.extend(self.fixed_poses.iter().copied());
         }
+        out
     }
 
     fn source_family(&self) -> RString {
@@ -348,6 +367,12 @@ impl FormatBridge for Av3aBridge {
 
     fn source_label(&self) -> RString {
         RString::from(self.source_label.as_str())
+    }
+
+    fn channel_tags(&self) -> RVec<RChannelTag> {
+        let mut out = RVec::new();
+        out.extend(self.channel_tags.iter().cloned());
+        out
     }
 }
 

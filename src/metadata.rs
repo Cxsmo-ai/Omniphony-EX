@@ -1,8 +1,11 @@
 use abi_stable::std_types::{RString, RVec};
 use avs3a::header::{ChannelConfig, CodecProfile, FrameHeader, SoundBedType};
-use avs3a::metadata::{DynamicObjectExtent, DynamicObjectPosition, FrameMetadata};
+use avs3a::metadata::{
+    DynamicObjectExtent, DynamicObjectPosition, FrameMetadata, MetadataGain, MetadataGainUnit,
+};
 use bridge_api::{
-    RChannelLabel, RCoordinateFormat, REvent, RMetadataFrame, RNameUpdate, RObjectChannel,
+    RChannelGain, RChannelLabel, RChannelPose, RChannelTag, RCoordinateFormat, REvent,
+    RMetadataFrame, RNameUpdate, RObjectChannel,
 };
 
 pub fn channel_labels_for_config(cfg: ChannelConfig) -> Vec<RChannelLabel> {
@@ -81,6 +84,13 @@ fn linear_to_db_i8(linear: f32) -> i8 {
     }
     let db = 20.0 * linear.log10();
     db.round().clamp(-128.0, 127.0) as i8
+}
+
+fn metadata_gain_to_db_i8(gain: MetadataGain) -> i8 {
+    match gain.unit {
+        MetadataGainUnit::Linear => linear_to_db_i8(gain.value),
+        MetadataGainUnit::Decibels => gain.value.round().clamp(-128.0, 127.0) as i8,
+    }
 }
 
 /// Convert AVS3-P3 `DynamicObjectPosition` to Omniphony Cartesian `[x, y, z]`
@@ -175,7 +185,9 @@ pub fn build_metadata_frame(
         _ => 0,
     };
 
+    let static_meta = meta.and_then(|m| m.static_metadata());
     let mut object_channels = RVec::new();
+    let mut channel_gains = RVec::new();
     let mut name_updates = RVec::new();
 
     if emit_declarations {
@@ -185,7 +197,7 @@ pub fn build_metadata_frame(
                 channel: bed_channels + obj_idx,
             });
         }
-        if let Some(static_meta) = meta.and_then(|m| m.static_metadata()) {
+        if let Some(static_meta) = static_meta {
             for obj in static_meta.basic.objects.iter() {
                 if let Some(raw_name) = obj.name {
                     let end = raw_name.iter().position(|&b| b == 0).unwrap_or(raw_name.len());
@@ -194,6 +206,16 @@ pub fn build_metadata_frame(
                         name_updates.push(RNameUpdate {
                             id: u32::from(obj.index),
                             name: RString::from(name),
+                        });
+                    }
+                }
+            }
+            for ch in static_meta.basic.channels.iter() {
+                if u32::from(ch.index) < bed_channels {
+                    if let Some(gain) = ch.gain {
+                        channel_gains.push(RChannelGain {
+                            channel: u32::from(ch.index),
+                            gain_db: metadata_gain_to_db_i8(gain),
                         });
                     }
                 }
@@ -210,11 +232,22 @@ pub fn build_metadata_frame(
             if id >= u32::from(header.objects) {
                 continue;
             }
+            let static_obj = static_meta.and_then(|s| {
+                s.basic
+                    .objects
+                    .iter()
+                    .find(|o| u32::from(o.index) == id)
+            });
+            let static_muted = static_obj.is_some_and(|o| o.muted);
+            let static_gain_db = static_obj
+                .and_then(|o| o.gain)
+                .map(metadata_gain_to_db_i8)
+                .unwrap_or(0);
             let (has_pos, pos, size, gain_db, ramp_duration) = if let Some(l1) = obj.level1 {
-                let gain = if obj.muted {
+                let gain = if obj.muted || static_muted {
                     -128
                 } else {
-                    l1.gain.map(linear_to_db_i8).unwrap_or(0)
+                    l1.gain.map(linear_to_db_i8).unwrap_or(static_gain_db)
                 };
                 let ramp = if l1.jump_position {
                     0
@@ -229,7 +262,13 @@ pub fn build_metadata_frame(
                     ramp,
                 )
             } else {
-                (false, [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0, 0)
+                (
+                    false,
+                    [0.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0],
+                    if obj.muted || static_muted { -128 } else { static_gain_db },
+                    0,
+                )
             };
 
             events.push(REvent {
@@ -244,18 +283,125 @@ pub fn build_metadata_frame(
         }
     }
 
-    if events.is_empty() && object_channels.is_empty() && name_updates.is_empty() {
+    if events.is_empty()
+        && object_channels.is_empty()
+        && channel_gains.is_empty()
+        && name_updates.is_empty()
+    {
         return None;
     }
 
     Some(RMetadataFrame {
         events,
         object_channels,
-        channel_gains: RVec::new(),
+        channel_gains,
         name_updates,
         sample_pos,
         ramp_duration: header.samples_per_channel,
     })
+}
+
+pub fn build_channel_tags(
+    header: &FrameHeader,
+    meta: Option<&FrameMetadata>,
+) -> Vec<RChannelTag> {
+    let Some(static_meta) = meta.and_then(|m| m.static_metadata()) else {
+        return Vec::new();
+    };
+
+    let bed_channels = match header.profile {
+        CodecProfile::ChannelBased => u32::from(header.channels),
+        CodecProfile::Mixed => match header.sound_bed_type {
+            Some(SoundBedType::ChannelBed) => u32::from(header.bed_channels),
+            _ => 0,
+        },
+        CodecProfile::Hoa => return Vec::new(),
+    };
+    let total_channels = bed_channels + u32::from(header.objects);
+
+    let mut dialogue_channels = Vec::new();
+    for obj in static_meta.basic.objects.iter() {
+        let content_has_dialogue = static_meta.basic.contents.iter().any(|content| {
+            content.dialogue.is_some()
+                && content
+                    .object_references
+                    .iter()
+                    .any(|&idx| idx == obj.index)
+        });
+        if obj.dialogue.is_none() && !content_has_dialogue {
+            continue;
+        }
+
+        if header.profile == CodecProfile::Mixed && u32::from(obj.index) < u32::from(header.objects)
+        {
+            let ch = bed_channels + u32::from(obj.index);
+            if ch < total_channels && !dialogue_channels.contains(&ch) {
+                dialogue_channels.push(ch);
+            }
+        }
+
+        for &pack_idx in obj.pack_references.iter() {
+            if let Some(pack) = static_meta
+                .basic
+                .packs
+                .iter()
+                .find(|p| p.index == pack_idx)
+            {
+                for ch_ref in pack.channels.iter() {
+                    let ch = u32::from(ch_ref.channel_index);
+                    if ch < total_channels && !dialogue_channels.contains(&ch) {
+                        dialogue_channels.push(ch);
+                    }
+                }
+            }
+        }
+    }
+
+    if dialogue_channels.is_empty() {
+        return Vec::new();
+    }
+    dialogue_channels.sort_unstable();
+
+    let mut channels = RVec::with_capacity(dialogue_channels.len());
+    channels.extend(dialogue_channels);
+
+    vec![RChannelTag {
+        kind: RString::from("dialogue"),
+        language: RString::new(),
+        label: RString::from("Dialogue"),
+        channels,
+    }]
+}
+
+pub fn build_fixed_channel_poses(
+    header: &FrameHeader,
+    meta: Option<&FrameMetadata>,
+) -> Vec<RChannelPose> {
+    if header.profile == CodecProfile::Hoa {
+        return Vec::new();
+    }
+    let Some(static_meta) = meta.and_then(|m| m.static_metadata()) else {
+        return Vec::new();
+    };
+    let labels = build_channel_labels(header);
+    let mut poses = Vec::new();
+    for ch in static_meta.basic.channels.iter() {
+        let Some(pos) = ch.direct_speaker_position else {
+            continue;
+        };
+        let Some(&label) = labels.get(usize::from(ch.index)) else {
+            continue;
+        };
+        if matches!(label, RChannelLabel::Object | RChannelLabel::Unknown) {
+            continue;
+        }
+        poses.push(RChannelPose {
+            label,
+            azimuth_deg: (-pos.azimuth).clamp(-180.0, 180.0),
+            elevation_deg: pos.elevation.clamp(-90.0, 90.0),
+        });
+    }
+    poses
 }
 
 pub fn coordinate_format() -> RCoordinateFormat {
