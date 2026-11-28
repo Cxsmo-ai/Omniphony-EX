@@ -67,7 +67,18 @@ function M.read(path, limit)
         return nil, 'Invalid persistence read limit', 'limit'
     end
     local supported, err, code = ready()
-    if not supported then return nil, err, code end
+    if not supported then
+        if type(path) ~= 'string' or path == '' then return nil, 'Invalid persistence path', 'path' end
+        local f = io.open(path, 'rb')
+        if not f then return nil, 'Persistence file not found', 'missing' end
+        local data = f:read('*a')
+        f:close()
+        if not data then return nil, 'Read failed', 'read' end
+        if #data > (limit or MAX_BYTES) then
+            return nil, limit and 'Persistence file exceeds the requested read limit' or 'Persistence file exceeds the 128 MiB safety limit', 'limit'
+        end
+        return data
+    end
     local target, conversion_error = wide(path)
     if not target then return nil, conversion_error, 'path' end
     local handle = ffi.C.YaozhiPersist_CreateFileW(target, 0x80000000, 7, nil, 3, 0x80, nil)
@@ -153,9 +164,24 @@ local function replace(path, bytes, expected, missing)
 end
 
 function M.update(path, transform)
-    local supported, err, code = ready()
-    if not supported then return nil, err, code end
     if type(transform) ~= 'function' then return nil, 'Persistence update requires a callback', 'transform' end
+    local supported, err, code = ready()
+    if not supported then
+        if type(path) ~= 'string' or path == '' then return nil, 'Invalid persistence path', 'path' end
+        local previous, rerr, rcode = M.read(path)
+        local missing = previous == nil and rcode == 'missing'
+        if previous == nil and not missing then return nil, rerr, rcode end
+        local bytes, terr = transform(previous, missing)
+        if not bytes then return nil, terr or 'Persistence update aborted', 'transform' end
+        if type(bytes) ~= 'string' then return nil, 'Persistence update must return bytes', 'transform' end
+        if #bytes > MAX_BYTES then return nil, 'Persistence output exceeds the 128 MiB safety limit', 'write' end
+        if bytes == previous and not missing then return true end
+        local f, oerr = io.open(path, 'wb')
+        if not f then return nil, tostring(oerr or 'Write open failed'), 'write' end
+        f:write(bytes)
+        f:close()
+        return true
+    end
     local lock_path, conversion_error = wide(type(path) == 'string' and (path .. '.yaozhi.lock') or nil)
     if not lock_path then return nil, conversion_error, 'path' end
     local lock = ffi.C.YaozhiPersist_CreateFileW(lock_path, 0xC0000000, 3, nil, 4, 0x80, nil)
