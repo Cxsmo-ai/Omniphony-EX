@@ -407,6 +407,36 @@ local function first_layout(...)
     return nil
 end
 
+local omniphony_binaural_cache = { checked_at = -1, value = false }
+
+local function is_omniphony_binaural_enabled()
+    local now = (mp and mp.get_time and mp.get_time()) or 0
+    if omniphony_binaural_cache.checked_at >= 0 and (now - omniphony_binaural_cache.checked_at) < 2.0 then
+        return omniphony_binaural_cache.value
+    end
+    local enabled = false
+    local paths = {
+        'C:/ProgramData/omniphony/config.yaml',
+        os.getenv('ProgramData') and (os.getenv('ProgramData'):gsub('\\', '/') .. '/omniphony/config.yaml') or nil,
+    }
+    for _, p in ipairs(paths) do
+        if p then
+            local f = io.open(p, 'r')
+            if f then
+                local content = f:read('*a') or ''
+                f:close()
+                if content:match('output_mode:%s*binaural') then
+                    enabled = true
+                end
+                break
+            end
+        end
+    end
+    omniphony_binaural_cache.checked_at = now
+    omniphony_binaural_cache.value = enabled
+    return enabled
+end
+
 local function detect_audio_layout(snapshot)
     local params = type(snapshot.audio_params) == 'table' and snapshot.audio_params or {}
     local out = type(snapshot.audio_out_params) == 'table' and snapshot.audio_out_params or {}
@@ -426,13 +456,20 @@ local function detect_audio_layout(snapshot)
         return source_layout or ''
     end
 
+    -- Use decoder output (audio-params) first so WASAPI shared-mode mixer
+    -- channel count (e.g. 7.1) does not mask orender's actual 2.0 Binaural output.
     local output_layout = first_layout(
-        out['hr-channels'], out.channels, out['channel-layout'],
         params['hr-channels'], params.channels, params['channel-layout'])
-        or channel_count_label(out['channel-count'])
         or channel_count_label(params['channel-count'])
         or channel_count_label(snapshot.audio_channel_count)
         or channel_count_label(snapshot.audio_channels)
+        or first_layout(out['hr-channels'], out.channels, out['channel-layout'])
+        or channel_count_label(out['channel-count'])
+
+    local out_ch = tonumber(params['channel-count']) or tonumber(snapshot.audio_channel_count) or 0
+    if track.decoder == 'orender' and out_ch == 2 and is_omniphony_binaural_enabled() then
+        output_layout = '2.0 Binaural'
+    end
 
     if source_layout and output_layout and source_layout ~= output_layout then
         return source_layout .. ' → ' .. output_layout
