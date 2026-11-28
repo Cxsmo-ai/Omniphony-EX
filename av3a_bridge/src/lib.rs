@@ -13,9 +13,10 @@ use avs3a::header::{CodecProfile, FrameHeader};
 use avs3a::mp4::parse_sample;
 use avs3a::stream::{EncodedFrame, FrameStream, StreamEvent};
 use bridge_api::{
-    BridgeLib, BridgeLibRef, FormatBridge, FormatBridge_TO, I32_PCM_FULL_SCALE, RChannelLabel,
-    RChannelPose, RChannelTag, RCoordinateFormat, RDecodedFrame, RInputTransport, RProbe,
-    RPushResult, RSourceFamily, RVbapCartesianDefaults, RVbapTableMode,
+    BridgeLib, BridgeLibRef, CAP_RAW_HOA, FormatBridge, FormatBridge_TO, I32_PCM_FULL_SCALE,
+    RChannelLabel, RChannelPose, RChannelTag, RCoordinateFormat, RDecodedFrame,
+    RHoaStreamDescriptor, RInputTransport, RProbe, RPushResult, RSourceFamily,
+    RVbapCartesianDefaults, RVbapTableMode,
 };
 
 mod hoa_bed;
@@ -44,6 +45,11 @@ pub struct Av3aBridge {
     declarations_pending: bool,
     input_codec: String,
     presentation: metadata::PresentationSelection,
+    host_caps: u64,
+    max_hoa_order: u8,
+    hoa_desc: RHoaStreamDescriptor,
+    diffuse_mask: u64,
+    l2_planes: u32,
 }
 
 impl Av3aBridge {
@@ -66,6 +72,11 @@ impl Av3aBridge {
             declarations_pending: true,
             input_codec: String::new(),
             presentation: metadata::PresentationSelection::Default,
+            host_caps: 0,
+            max_hoa_order: 3,
+            hoa_desc: RHoaStreamDescriptor::default(),
+            diffuse_mask: 0,
+            l2_planes: 0,
         }
     }
 
@@ -77,6 +88,9 @@ impl Av3aBridge {
         self.vr_effects.reset();
         self.channel_tags.clear();
         self.fixed_poses.clear();
+        self.hoa_desc = RHoaStreamDescriptor::default();
+        self.diffuse_mask = 0;
+        self.l2_planes = 0;
         self.declarations_pending = true;
     }
 
@@ -99,7 +113,10 @@ impl Av3aBridge {
         }
 
         let dec = BuiltinDecoder::configure(header).map_err(|e| format!("av3a configure: {e}"))?;
-        self.hoa_projector = if header.profile == CodecProfile::Hoa {
+        let raw_hoa = header.profile == CodecProfile::Hoa
+            && (self.host_caps & CAP_RAW_HOA) != 0
+            && header.hoa_order.unwrap_or(1) <= self.max_hoa_order;
+        self.hoa_projector = if header.profile == CodecProfile::Hoa && !raw_hoa {
             Some(HoaBedProjector::new(header.hoa_order.unwrap_or(1)))
         } else {
             None
@@ -157,7 +174,22 @@ impl Av3aBridge {
             pcm.push(clamped as i32);
         }
 
-        let labels = metadata::build_channel_labels(&header);
+        let raw_hoa_active = header.profile == CodecProfile::Hoa && self.hoa_projector.is_none();
+        self.hoa_desc = if raw_hoa_active {
+            RHoaStreamDescriptor {
+                order: header.hoa_order.unwrap_or(1),
+                acn_channels: u32::from(header.channels),
+                channel_offset: 0,
+            }
+        } else {
+            RHoaStreamDescriptor::default()
+        };
+
+        let labels = if raw_hoa_active {
+            vec![RChannelLabel::Unknown; usize::from(header.channels)]
+        } else {
+            metadata::build_channel_labels(&header)
+        };
         let channel_count = labels.len() as u32;
         if labels != self.last_labels {
             self.last_labels = labels.clone();
@@ -176,6 +208,20 @@ impl Av3aBridge {
 
         let mut r_metadata = RVec::new();
         let meta_values = dec.last_metadata_values();
+        self.diffuse_mask = meta_values
+            .and_then(|m| m.dynamic_metadata())
+            .map(|d| {
+                d.objects
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, o)| o.level1.and_then(|l| l.diffuse).is_some_and(|v| v > 0.0))
+                    .fold(0u64, |acc, (i, _)| if i < 64 { acc | (1u64 << i) } else { acc })
+            })
+            .unwrap_or(0);
+        self.l2_planes = meta_values
+            .and_then(|m| m.dynamic_metadata())
+            .map(|d| d.objects.iter().filter(|o| o.level2.is_some()).count() as u32)
+            .unwrap_or(0);
         self.channel_tags = metadata::build_channel_tags(&header, meta_values, &self.presentation);
         self.fixed_poses = metadata::build_fixed_channel_poses(&header, meta_values);
 
@@ -403,6 +449,23 @@ impl FormatBridge for Av3aBridge {
         out.extend(self.channel_tags.iter().cloned());
         out
     }
+
+    fn host_capabilities(&mut self, caps: u64, max_hoa_order: u8) {
+        self.host_caps = caps;
+        self.max_hoa_order = max_hoa_order;
+    }
+
+    fn hoa_descriptor(&self) -> RHoaStreamDescriptor {
+        self.hoa_desc
+    }
+
+    fn diffuse_channel_mask(&self) -> u64 {
+        self.diffuse_mask
+    }
+
+    fn l2_metadata_planes(&self) -> u32 {
+        self.l2_planes
+    }
 }
 
 extern "C" fn new_bridge(strict: bool) -> bridge_api::FormatBridgeBox {
@@ -591,5 +654,12 @@ mod tests {
             assert_eq!(bed[3], 0.0); // LFE silent
             assert!(bed[0] > bed[1], "HOA{order} +Y must steer left > right");
         }
+        // Legacy HoaBedProjector fallback vs bumped CAP_RAW_HOA host negotiation
+        let bridge_legacy = Av3aBridge::new(false);
+        assert_eq!(bridge_legacy.hoa_descriptor(), RHoaStreamDescriptor::default());
+        let mut bridge_v08 = Av3aBridge::new(false);
+        bridge_v08.host_capabilities(CAP_RAW_HOA, 7);
+        assert_eq!(bridge_v08.host_caps, CAP_RAW_HOA);
+        assert_eq!(bridge_v08.max_hoa_order, 7);
     }
 }

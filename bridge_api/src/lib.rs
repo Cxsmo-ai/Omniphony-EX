@@ -16,6 +16,21 @@ pub mod labels;
 /// (`/omniphony/state/render/bridge_api`, Studio's About box) so a bridge
 /// that will not load can be matched against it before anyone reads a log.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const BRIDGE_API_MAJOR: u32 = 0;
+pub const BRIDGE_API_MINOR: u32 = 8;
+pub const CAP_RAW_HOA: u64 = 1 << 0;
+pub const CAP_DIFFUSE: u64 = 1 << 1;
+pub const CAP_L2: u64 = 1 << 2;
+pub const MAX_HOA_ORDER: u8 = 7;
+pub const MAX_HOA_CHANNELS: u32 = 64;
+
+#[repr(C)]
+#[derive(StableAbi, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RHoaStreamDescriptor {
+    pub order: u8,
+    pub acn_channels: u32,
+    pub channel_offset: u32,
+}
 
 use abi_stable::{
     StableAbi, declare_root_module_statics,
@@ -549,6 +564,20 @@ pub trait FormatBridge: Send + Sync + 'static {
     /// [`reset`]: FormatBridge::reset
     fn channel_tags(&self) -> RVec<RChannelTag> {
         RVec::new()
+    }
+
+    fn host_capabilities(&mut self, _caps: u64, _max_hoa_order: u8) {}
+
+    fn hoa_descriptor(&self) -> RHoaStreamDescriptor {
+        RHoaStreamDescriptor::default()
+    }
+
+    fn diffuse_channel_mask(&self) -> u64 {
+        0
+    }
+
+    fn l2_metadata_planes(&self) -> u32 {
+        0
     }
 }
 
