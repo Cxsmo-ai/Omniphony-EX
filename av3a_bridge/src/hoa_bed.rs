@@ -43,69 +43,66 @@ pub fn hoa_bed_poses() -> Vec<RChannelPose> {
         .collect()
 }
 
-/// Evaluate real SN3D spherical harmonics in ACN order (0..16) for a direction.
+const MAX_HOA_ORDER: usize = 7;
+const MAX_HOA_CHANNELS: usize = (MAX_HOA_ORDER + 1) * (MAX_HOA_ORDER + 1); // 64
+
+/// Evaluate real SN3D spherical harmonics in ACN order (up to order 7 / 64 channels)
+/// using exact Associated Legendre Polynomials without Condon-Shortley phase.
 /// Omniphony polar convention: azimuth 0=front, negative=left, positive=right.
 /// Ambisonics standard: phi = -azimuth (positive=left), theta = elevation.
-fn sn3d_acn_basis(az_deg: f32, el_deg: f32, order: u8) -> [f32; 16] {
-    let phi = (-az_deg).to_radians();
-    let el = el_deg.to_radians();
-    let (sp, cp) = phi.sin_cos();
+fn sn3d_acn_basis(az_deg: f32, el_deg: f32, order: u8) -> [f32; MAX_HOA_CHANNELS] {
+    let max_l = usize::from(order).min(MAX_HOA_ORDER);
+    let phi = f64::from(-az_deg).to_radians();
+    let el = f64::from(el_deg).to_radians();
     let (se, ce) = el.sin_cos();
-    let s2p = (2.0 * phi).sin();
-    let c2p = (2.0 * phi).cos();
-    let s3p = (3.0 * phi).sin();
-    let c3p = (3.0 * phi).cos();
 
-    let mut y = [0.0f32; 16];
-    // Order 0 (ACN 0)
-    y[0] = 1.0;
-    if order < 1 {
-        return y;
+    let mut p = [[0.0_f64; MAX_HOA_ORDER + 1]; MAX_HOA_ORDER + 1];
+    p[0][0] = 1.0;
+    for m in 1..=max_l {
+        p[m][m] = ((2 * m - 1) as f64) * ce * p[m - 1][m - 1];
     }
-    // Order 1 (ACN 1..3)
-    y[1] = ce * sp;
-    y[2] = se;
-    y[3] = ce * cp;
-    if order < 2 {
-        return y;
+    for m in 0..max_l {
+        p[m + 1][m] = ((2 * m + 1) as f64) * se * p[m][m];
     }
-    // Order 2 (ACN 4..8), SN3D
-    let s3_2 = 0.866_025_4_f32; // sqrt(3)/2
-    y[4] = s3_2 * ce * ce * s2p;
-    y[5] = s3_2 * 2.0 * se * ce * sp;
-    y[6] = 0.5 * (3.0 * se * se - 1.0);
-    y[7] = s3_2 * 2.0 * se * ce * cp;
-    y[8] = s3_2 * ce * ce * c2p;
-    if order < 3 {
-        return y;
+    for m in 0..=max_l {
+        for l in (m + 2)..=max_l {
+            p[l][m] = (((2 * l - 1) as f64) * se * p[l - 1][m]
+                - ((l + m - 1) as f64) * p[l - 2][m])
+                / ((l - m) as f64);
+        }
     }
-    // Order 3 (ACN 9..15), SN3D
-    let k31 = (3.0f32 / 8.0).sqrt();
-    let k32 = (15.0f32).sqrt() * 0.5;
-    let k33 = (5.0f32 / 8.0).sqrt();
-    let ce2 = ce * ce;
-    let se2 = se * se;
-    y[9] = k33 * ce2 * ce * s3p;
-    y[10] = k32 * se * ce2 * s2p;
-    y[11] = k31 * ce * (5.0 * se2 - 1.0) * sp;
-    y[12] = 0.5 * se * (5.0 * se2 - 3.0);
-    y[13] = k31 * ce * (5.0 * se2 - 1.0) * cp;
-    y[14] = k32 * se * ce2 * c2p;
-    y[15] = k33 * ce2 * ce * c3p;
+
+    let mut y = [0.0_f32; MAX_HOA_CHANNELS];
+    for l in 0..=max_l {
+        let center = l * l + l;
+        y[center] = p[l][0] as f32;
+        for m in 1..=l {
+            // (l - m)! / (l + m)!
+            let mut ratio = 1.0_f64;
+            for k in (l - m + 1)..=(l + m) {
+                ratio /= k as f64;
+            }
+            let norm = (2.0 * ratio).sqrt();
+            let val = norm * p[l][m];
+            let (sm, cm) = ((m as f64) * phi).sin_cos();
+            y[center + m] = (val * cm) as f32;
+            y[center - m] = (val * sm) as f32;
+        }
+    }
     y
 }
 
-/// Precomputed decoding matrix: `[speaker_idx 0..12][acn_idx 0..16]`.
+/// Precomputed decoding matrix: `[speaker_idx 0..12][acn_idx 0..64]` (supports HOA1..HOA7).
 pub struct HoaBedProjector {
     acn_channels: usize,
-    matrix: [[f32; 16]; 12],
+    matrix: [[f32; MAX_HOA_CHANNELS]; 12],
 }
 
 impl HoaBedProjector {
     pub fn new(order: u8) -> Self {
-        let clamped_order = order.clamp(1, 3);
+        let clamped_order = order.clamp(1, MAX_HOA_ORDER as u8);
         let acn_channels = usize::from(clamped_order + 1) * usize::from(clamped_order + 1);
-        let mut matrix = [[0.0f32; 16]; 12];
+        let mut matrix = [[0.0f32; MAX_HOA_CHANNELS]; 12];
         // Simple sampling decoder scaled by 1 / N_speakers (LFE at index 3 remains 0).
         let norm = 1.0 / (HOA_SPEAKER_ANGLES.len() as f32);
         for (spk_idx, &label) in HOA_BED_LABELS.iter().enumerate() {

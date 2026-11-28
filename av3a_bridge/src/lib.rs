@@ -577,9 +577,9 @@ mod tests {
         assert_eq!(&mixed_labels[10..], &[Object, Object, Object, Object]);
         assert_eq!(metadata::source_label_for_header(&mixed), "Audio Vivid Mix (5.1.4 + 4 obj)");
 
-        // HOA1, HOA2, HOA3 projection & fixed speaker poses
+        // HOA1..HOA7 projection & fixed speaker poses
         assert_eq!(hoa_bed::hoa_bed_poses().len(), 11);
-        for order in [1u8, 2, 3] {
+        for order in 1u8..=7 {
             let acn_ch = usize::from(order + 1) * usize::from(order + 1);
             let mut acn = vec![0.0f32; acn_ch];
             acn[0] = 1.0; // W
