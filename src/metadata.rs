@@ -2,11 +2,156 @@ use abi_stable::std_types::{RString, RVec};
 use avs3a::header::{ChannelConfig, CodecProfile, FrameHeader, SoundBedType};
 use avs3a::metadata::{
     DynamicObjectExtent, DynamicObjectPosition, FrameMetadata, MetadataGain, MetadataGainUnit,
+    StaticMetadata,
 };
 use bridge_api::{
     RChannelGain, RChannelLabel, RChannelPose, RChannelTag, RCoordinateFormat, REvent,
     RMetadataFrame, RNameUpdate, RObjectChannel,
 };
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum PresentationSelection {
+    #[default]
+    Default,
+    Language(&'static str),
+    Content(u8),
+    Object(u8),
+}
+
+impl PresentationSelection {
+    pub fn parse(raw: &str) -> Self {
+        let trimmed = raw.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.is_empty() || lower == "best" || lower == "default" || lower == "auto" {
+            return Self::Default;
+        }
+        if let Some(rest) = lower.strip_prefix("content:") {
+            if let Ok(idx) = rest.parse::<u8>() {
+                return Self::Content(idx);
+            }
+        }
+        if let Some(rest) = lower.strip_prefix("object:") {
+            if let Ok(idx) = rest.parse::<u8>() {
+                return Self::Object(idx);
+            }
+        }
+        let lang = lower.strip_prefix("lang:").unwrap_or(&lower);
+        match lang {
+            "zh" | "zho" | "chi" | "cmn" => Self::Language("zh"),
+            "en" | "eng" => Self::Language("en"),
+            "fr" | "fra" | "fre" => Self::Language("fr"),
+            "es" | "spa" => Self::Language("es"),
+            "pt" | "por" => Self::Language("pt"),
+            "de" | "deu" | "ger" => Self::Language("de"),
+            _ => Self::Default,
+        }
+    }
+}
+
+fn object_language<'a>(static_meta: &StaticMetadata, obj_index: u8) -> Option<&'static str> {
+    let obj_lang = static_meta
+        .basic
+        .objects
+        .iter()
+        .find(|o| o.index == obj_index)
+        .and_then(|o| av3a_language_to_bcp47(o.language));
+    let content_lang = static_meta
+        .basic
+        .contents
+        .iter()
+        .find(|c| c.object_references.iter().any(|&idx| idx == obj_index))
+        .and_then(|c| av3a_language_to_bcp47(c.language));
+    obj_lang
+        .or(content_lang)
+        .or_else(|| av3a_language_to_bcp47(static_meta.basic.programme.language))
+}
+
+pub fn is_object_active(
+    static_meta: Option<&StaticMetadata>,
+    obj_index: u8,
+    selection: &PresentationSelection,
+) -> bool {
+    let Some(static_meta) = static_meta else {
+        return true;
+    };
+    if let Some(obj) = static_meta.basic.objects.iter().find(|o| o.index == obj_index) {
+        if obj.muted {
+            return false;
+        }
+    }
+
+    if let PresentationSelection::Object(target) = selection {
+        for content in static_meta.basic.contents.iter() {
+            for group in content.complementary_object_groups.iter() {
+                if group.object_references.iter().any(|&id| id == obj_index)
+                    && group.object_references.iter().any(|&id| id == *target)
+                {
+                    return obj_index == *target;
+                }
+            }
+        }
+        return true;
+    }
+
+    if let PresentationSelection::Content(target_content) = selection {
+        let in_target = static_meta
+            .basic
+            .contents
+            .iter()
+            .find(|c| c.index == *target_content)
+            .is_some_and(|c| c.object_references.iter().any(|&id| id == obj_index));
+        let in_any_content = static_meta
+            .basic
+            .contents
+            .iter()
+            .any(|c| c.object_references.iter().any(|&id| id == obj_index));
+        if in_any_content && !in_target {
+            return false;
+        }
+    }
+
+    for content in static_meta.basic.contents.iter() {
+        for group in content.complementary_object_groups.iter() {
+            if !group.object_references.iter().any(|&id| id == obj_index) {
+                continue;
+            }
+            let chosen = match selection {
+                PresentationSelection::Language(lang) => group
+                    .object_references
+                    .iter()
+                    .copied()
+                    .find(|&id| object_language(static_meta, id) == Some(*lang))
+                    .or_else(|| group.object_references.iter().copied().next()),
+                _ => group.object_references.iter().copied().next(),
+            };
+            if let Some(chosen_id) = chosen {
+                return obj_index == chosen_id;
+            }
+        }
+    }
+
+    if let PresentationSelection::Language(lang) = selection {
+        let matching_dialogue_exists = static_meta.basic.contents.iter().any(|c| {
+            c.dialogue.is_some() && av3a_language_to_bcp47(c.language) == Some(*lang)
+        });
+        if matching_dialogue_exists {
+            if let Some(content) = static_meta
+                .basic
+                .contents
+                .iter()
+                .find(|c| c.object_references.iter().any(|&id| id == obj_index))
+            {
+                if content.dialogue.is_some()
+                    && av3a_language_to_bcp47(content.language) != Some(*lang)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+
+    true
+}
 
 pub fn channel_labels_for_config(cfg: ChannelConfig) -> Vec<RChannelLabel> {
     use RChannelLabel::*;
@@ -175,6 +320,7 @@ pub fn build_metadata_frame(
     meta: Option<&FrameMetadata>,
     sample_pos: u64,
     emit_declarations: bool,
+    selection: &PresentationSelection,
 ) -> Option<RMetadataFrame> {
     if header.profile != CodecProfile::Mixed || header.objects == 0 {
         return None;
@@ -238,7 +384,7 @@ pub fn build_metadata_frame(
                     .iter()
                     .find(|o| u32::from(o.index) == id)
             });
-            let static_muted = static_obj.is_some_and(|o| o.muted);
+            let static_muted = !is_object_active(static_meta, id as u8, selection);
             let static_gain_db = static_obj
                 .and_then(|o| o.gain)
                 .map(metadata_gain_to_db_i8)
@@ -316,6 +462,7 @@ pub fn av3a_language_to_bcp47(language: Option<u8>) -> Option<&'static str> {
 pub fn build_channel_tags(
     header: &FrameHeader,
     meta: Option<&FrameMetadata>,
+    selection: &PresentationSelection,
 ) -> Vec<RChannelTag> {
     let Some(static_meta) = meta.and_then(|m| m.static_metadata()) else {
         return Vec::new();
@@ -334,6 +481,9 @@ pub fn build_channel_tags(
     let mut dialogue_channels = Vec::new();
     let mut dialogue_language: Option<&'static str> = None;
     for obj in static_meta.basic.objects.iter() {
+        if !is_object_active(Some(static_meta), obj.index, selection) {
+            continue;
+        }
         let matching_content = static_meta.basic.contents.iter().find(|content| {
             content
                 .object_references
@@ -461,5 +611,18 @@ mod tests {
         assert_eq!(av3a_language_to_bcp47(Some(5)), Some("de"));
         assert_eq!(av3a_language_to_bcp47(Some(6)), None);
         assert_eq!(av3a_language_to_bcp47(None), None);
+    }
+
+    #[test]
+    fn presentation_selection_parses_variants() {
+        assert_eq!(PresentationSelection::parse(""), PresentationSelection::Default);
+        assert_eq!(PresentationSelection::parse("best"), PresentationSelection::Default);
+        assert_eq!(PresentationSelection::parse("default"), PresentationSelection::Default);
+        assert_eq!(PresentationSelection::parse("lang:en"), PresentationSelection::Language("en"));
+        assert_eq!(PresentationSelection::parse("zh"), PresentationSelection::Language("zh"));
+        assert_eq!(PresentationSelection::parse("deu"), PresentationSelection::Language("de"));
+        assert_eq!(PresentationSelection::parse("content:2"), PresentationSelection::Content(2));
+        assert_eq!(PresentationSelection::parse("object:1"), PresentationSelection::Object(1));
+        assert!(is_object_active(None, 0, &PresentationSelection::Language("en")));
     }
 }

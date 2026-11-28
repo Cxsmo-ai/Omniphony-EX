@@ -40,6 +40,7 @@ pub struct Av3aBridge {
     source_label: String,
     declarations_pending: bool,
     input_codec: String,
+    presentation: metadata::PresentationSelection,
 }
 
 impl Av3aBridge {
@@ -60,6 +61,7 @@ impl Av3aBridge {
             source_label: "Audio Vivid".to_owned(),
             declarations_pending: true,
             input_codec: String::new(),
+            presentation: metadata::PresentationSelection::Default,
         }
     }
 
@@ -152,7 +154,7 @@ impl Av3aBridge {
 
         let mut r_metadata = RVec::new();
         let meta_values = dec.last_metadata_values();
-        self.channel_tags = metadata::build_channel_tags(&header, meta_values);
+        self.channel_tags = metadata::build_channel_tags(&header, meta_values, &self.presentation);
         self.fixed_poses = metadata::build_fixed_channel_poses(&header, meta_values);
 
         if let Some(meta_frame) = metadata::build_metadata_frame(
@@ -160,6 +162,7 @@ impl Av3aBridge {
             meta_values,
             sample_pos,
             self.declarations_pending,
+            &self.presentation,
         ) {
             r_metadata.push(meta_frame);
             self.declarations_pending = false;
@@ -326,7 +329,11 @@ impl FormatBridge for Av3aBridge {
                 self.input_codec = value.as_str().to_ascii_lowercase();
                 true
             }
-            "presentation" | "omniphony.input_pts_us" | "omniphony.input_keyframe" => true,
+            "presentation" => {
+                self.presentation = metadata::PresentationSelection::parse(value.as_str());
+                true
+            }
+            "omniphony.input_pts_us" | "omniphony.input_keyframe" => true,
             _ => false,
         }
     }
