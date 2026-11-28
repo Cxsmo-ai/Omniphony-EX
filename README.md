@@ -1,8 +1,17 @@
 <div align="center">
 
-# Omniphony EX
+<img src="assets/header.svg" alt="Omniphony EX — Full Spatial mpv & Immersive Audio Engine for Omniphony Studio" width="100%" />
 
-**Full Spatial `mpv` Source, `AVS3-P3 / Audio Vivid (AV3A)` Native Bridge, `Dolby AC-4` Adapter, `Auro-3D` / `DTS:X` / `Dolby Atmos` / `IAMF` Support & Windows Runtime for Omniphony Studio**
+<br />
+
+<img src="assets/omniphony-ex-logo.svg" alt="Omniphony EX Logo" width="84" />
+
+<br />
+
+[![Audio Vivid](https://img.shields.io/badge/Audio_Vivid-AV3A_%7C_HOA1--3_%7C_Objects-00d2c4?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
+[![Dolby Atmos](https://img.shields.io/badge/Dolby_Atmos-TrueHD_%7C_EAC3--JOC_%7C_AC--4-31d8ff?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
+[![Auro-3D & DTS:X](https://img.shields.io/badge/Auro--3D_%26_DTS:X-Spatial_Beds_%26_Objects-00ff88?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
+[![bridge_api](https://img.shields.io/badge/bridge__api-v0.7.0_%7C_ABI_0.15-f5c400?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
 
 </div>
 
@@ -13,6 +22,8 @@
 **Omniphony EX** combines the patched `mpv` spatial audio player (`--ad=orender`), the native Rust **AVS3-P3 / Audio Vivid (`av3a_bridge` + `avs3a-rust`)** decoder, the **OxideAV Dolby AC-4** adapter (`omnifusion_ac4_adapter.dll`), and the ready-to-run **Windows x64 `mpv` + `orender.dll`** spatial runtime for **Omniphony Studio** (with SOFA HRTF binaural headphones, custom speaker layouts, and head tracking).
 
 ![Omniphony Studio streaming Audio Vivid via Omniphony EX](assets/omniphony_studio_av3a.png)
+
+![Omniphony Studio 3D Spatial Renderer](assets/omniphony-studio-3d-spatial.png)
 
 ---
 
