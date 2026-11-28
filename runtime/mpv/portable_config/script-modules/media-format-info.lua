@@ -380,6 +380,10 @@ end
 
 local function channel_count_label(value)
     local count = tonumber(value) or 0
+    if count == 24 then return '22.2' end
+    if count == 16 then return '9.1.6' end
+    if count == 12 then return '7.1.4' end
+    if count == 10 then return '5.1.4' end
     if count == 8 then return '7.1' end
     if count == 6 then return '5.1' end
     if count == 2 then return '2.0' end
@@ -409,32 +413,31 @@ local function detect_audio_layout(snapshot)
     local track = type(snapshot.audio_track) == 'table' and snapshot.audio_track or {}
     local output_format = out.format
     if not output_format or output_format == '' then output_format = params.format end
+
+    local source_layout = first_layout(
+        track['demux-channels'], track['demux-channel-layout'],
+        track['channel-layout'])
+        or channel_count_label(track['demux-channel-count'])
+        or channel_count_label(track['audio-channels'])
+
     if is_bitstream_format(output_format) then
         -- A passthrough carrier is commonly stereo; its channel count is not
         -- the movie's channel layout. Use only metadata from the selected track.
-        local source_layout = first_layout(
-            track['demux-channels'], track['demux-channel-layout'],
-            track['channel-layout'])
-        if source_layout then return source_layout end
-        return channel_count_label(track['demux-channel-count'])
-            or channel_count_label(track['audio-channels']) or ''
+        return source_layout or ''
     end
 
-    local layout = first_layout(
+    local output_layout = first_layout(
+        out['hr-channels'], out.channels, out['channel-layout'],
         params['hr-channels'], params.channels, params['channel-layout'])
-    if layout then return layout end
-    local output_count = channel_count_label(params['channel-count'])
+        or channel_count_label(out['channel-count'])
+        or channel_count_label(params['channel-count'])
         or channel_count_label(snapshot.audio_channel_count)
         or channel_count_label(snapshot.audio_channels)
-    if output_count then return output_count end
 
-    layout = first_layout(
-        track['demux-channels'], track['demux-channel-layout'],
-        track['channel-layout'])
-    if layout then return layout end
-    return channel_count_label(track['demux-channel-count'])
-        or channel_count_label(track['audio-channels'])
-        or direct_layout_label(snapshot.filename) or ''
+    if source_layout and output_layout and source_layout ~= output_layout then
+        return source_layout .. ' → ' .. output_layout
+    end
+    return source_layout or output_layout or direct_layout_label(snapshot.filename) or ''
 end
 
 local function resolution_labels(width, height, interlaced)
