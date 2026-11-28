@@ -4,7 +4,7 @@
 
 <br />
 
-<img src="assets/omniphony-ex-logo.svg" alt="Omniphony EX Logo" width="84" />
+<img src="assets/omniphony-ex-logo.png" alt="Omniphony EX Logo" width="96" />
 
 <br />
 
