@@ -56,9 +56,64 @@ All bridges implement **`bridge_api 0.7.0`**, co-load cleanly in `orender.dll`, 
 
 ---
 
-## Quick Start (Windows x64)
+## Easy Release Setup Guide (Files & URLs + Studio + SOFA + Config)
 
-Play an Audio Vivid (`.av3a` / `.mp4`), Dolby Atmos (`TrueHD` / `E-AC-3 JOC` / `AC-4`), `DTS:X`, `Auro-3D`, or `IAMF` stream directly through `orender.dll` into WASAPI / **Omniphony Studio**:
+### 1. Download & Extract the Release ZIPs
+Download both ZIPs from **[Releases (`v1.0.0`)](https://github.com/Cxsmo-org/Omniphony-EX/releases/tag/v1.0.0)**:
+1. **`Omniphony-Studio-SOFA-Config-win64.zip`** — extract to e.g. `C:\Omniphony-EX\studio\`
+2. **`Omniphony-EX-mpv-win64.zip`** — extract to e.g. `C:\Omniphony-EX\mpv\`
+
+### 2. Start Omniphony Studio (with SOFA HRTF & `config.yaml`)
+1. Open `C:\Omniphony-EX\studio\` and double-click **`Start-Omniphony-Studio.bat`**.
+   - It automatically copies the included portable `config.yaml` into `C:\ProgramData\omniphony\config.yaml` (if one does not already exist) and launches `omniphony-studio-egui.exe`.
+   - `config.yaml` comes preconfigured for **`binaural`** headphone mode with **SOFA HRTF** (`.\hrtf\Meta_Universal_HRTF_48k_16384pts_128tap_Omniphony.sofa`; a 192 kHz / 512-tap `.sofa` is also included in `hrtf\`).
+2. In **Omniphony Studio**, verify or select your Windows **Output Device** (headphones, DAC, or Voicemeeter Input).
+3. *(Optional — auto-load all bridges)* In `C:\ProgramData\omniphony\config.yaml` under `render.bridge_paths`, point to the DLLs inside `C:\Omniphony-EX\mpv\bridges\` so `orender.dll` auto-detects every format (`av3a`, `ac4`, `truehd`, `eac3`, `dts`, `auro`, `iamf`):
+   ```yaml
+   render:
+     output_backend: wasapi
+     bridge_paths:
+       - C:\Omniphony-EX\mpv\bridges\av3a_bridge.dll
+       - C:\Omniphony-EX\mpv\bridges\omnifusion_ac4_adapter.dll
+       - C:\Omniphony-EX\mpv\bridges\harletty_dolby_bridge.dll
+       - C:\Omniphony-EX\mpv\bridges\harletty_dts_bridge.dll
+       - C:\Omniphony-EX\mpv\bridges\harletty_iamf_bridge.dll
+   ```
+
+### 3. Play Local Files (`.av3a`, `.mp4`, `.mkv`, `.flac`, `.m4a`, `.wav`)
+* **Easiest:** Drag and drop any file onto `C:\Omniphony-EX\mpv\play-spatial.bat`.
+* **Command line (Audio Vivid / AV3A):**
+  ```powershell
+  C:\Omniphony-EX\mpv\mpv.com --no-config --ao=wasapi `
+    --ad=orender `
+    --ad-orender-library=C:\Omniphony-EX\mpv\orender.dll `
+    --ad-orender-bridge-path=C:\Omniphony-EX\mpv\av3a_bridge.dll `
+    "C:\path\to\song.av3a"
+  ```
+* **Command line (Dolby AC-4 / AC-4 IMS):**
+  ```powershell
+  C:\Omniphony-EX\mpv\mpv.com --no-config --ao=wasapi `
+    --ad=orender `
+    --ad-orender-library=C:\Omniphony-EX\mpv\orender.dll `
+    --ad-orender-bridge-path=C:\Omniphony-EX\mpv\bridges\omnifusion_ac4_adapter.dll `
+    "C:\path\to\track.mp4"
+  ```
+* **Command line (Dolby TrueHD / E-AC-3 JOC, DTS:X / Auro-3D, or IAMF):** swap `--ad-orender-bridge-path` to `harletty_dolby_bridge.dll`, `harletty_dts_bridge.dll`, or `harletty_iamf_bridge.dll` (or omit `--ad-orender-bridge-path` if all 5 are listed in `config.yaml`).
+
+### 4. Play Stream URLs (HTTP / HTTPS / HLS / DASH / Addon URLs)
+Pass any direct audio/media URL to `mpv.com` (using `--demuxer-readahead-secs=2 --cache-secs=2` for instant startup on large 24-bit/192 kHz FLAC or spatial streams):
+```powershell
+C:\Omniphony-EX\mpv\mpv.com --no-config --ao=wasapi `
+  --demuxer-readahead-secs=2 --cache-secs=2 `
+  --ad=orender `
+  --ad-orender-library=C:\Omniphony-EX\mpv\orender.dll `
+  --ad-orender-bridge-path=C:\Omniphony-EX\mpv\av3a_bridge.dll `
+  "https://example.com/your-spatial-stream.mp4"
+```
+
+---
+
+## Quick Start (From Repo Checkout)
 
 ```powershell
 .\runtime\mpv\mpv.com --no-config --ao=wasapi `
