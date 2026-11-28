@@ -1009,13 +1009,19 @@ mp.add_hook("on_load_fail", 45, function()
     local stream_fn = mp.get_property("stream-open-filename") or ""
 
     if stream_fn == "bd://" then
+        local target_iso = iso_fetch_url
+        if target_iso and target_iso ~= "" then
+            msg.warn("[ISO] BD 失败，切换至 HTTPS/本地 DVD 菜单桥接: " .. tostring(target_iso))
+            hide_remote_loading("dvd-bridge")
+            hide_local_loading("dvd-bridge")
+            clear_iso_state()
+            mp.commandv("script-message-to", "dvd_menu_https", "open-dvd-iso", target_iso)
+            return
+        end
         if iso_remote then
             msg.error("[ISO] 远程蓝光打开失败；服务器必须支持稳定 HTTP Range")
             hide_remote_loading("open-failed")
             mp.osd_message(i18n.t("远程蓝光 ISO 打开失败：请检查服务器 Range 支持"), 6)
-            -- Keep the remote marker until end-file. on_load_fail performs one
-            -- retry after hooks return; clearing here could let a later failure
-            -- fall through to the local-only DVD probe.
             return
         end
         msg.warn("[ISO] BD 失败，静默尝试 DVD")
