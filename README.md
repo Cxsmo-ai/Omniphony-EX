@@ -25,7 +25,7 @@
   - Direct in-process decoding to `orender.dll` and WASAPI without intermediate WAV conversion.
   - Co-loads cleanly alongside `av3a_bridge.dll` and Harletty bridges (`dolby`, `dts`, `auro`, `iamf`, `ac4`, `av3a`).
 - **Full Patched `mpv` Source (`mpv-source/`) & Ready Windows Runtime (`runtime/mpv/`)**
-  - Includes `mpv.exe`, `mpv.com`, `orender.dll` (`ABI 0.15 / 0.7.0`), `av3a_bridge.dll`, FFmpeg DLLs, and `service/omnifusion_service.py`.
+  - Includes `mpv.exe`, `mpv.com`, `orender.dll` (`ABI 0.15 / 0.7.0`), `av3a_bridge.dll`, and FFmpeg DLLs.
 
 ---
 
@@ -36,9 +36,9 @@
 | `mpv-source/` | Full patched `mpv` source tree (`ad_orender` + `av3a`/`avs3a` codec registration) |
 | `av3a_bridge/` | Native Rust `bridge_api 0.7.0` plugin for Audio Vivid (`AV3A` / `AVS3-P3`) |
 | `avs3a-rust/` | Native Rust `AVS3-P3` bitstream parser & neural/HOA decoder |
+| `bridge_api/` | Vendored `bridge_api 0.7.0` crate so the repo builds self-contained |
 | `runtime/mpv/` | Prebuilt Windows x64 `mpv.exe`, `mpv.com`, `orender.dll`, `av3a_bridge.dll`, and FFmpeg dependencies |
 | `runtime/oxideav-ac4/` | Prebuilt `omnifusion_ac4_adapter.dll` (`v0.1.71`) for direct AC-4 / AC-4 IMS playback |
-| `service/` | `omnifusion_service.py` runtime launcher & bridge path configuration |
 
 ---
 
