@@ -1306,6 +1306,8 @@ static struct mp_decoder *create(struct mp_filter *parent,
     p->source_classified = false;
     bool is_av3a = strcmp(codec->codec, "av3a") == 0 || strcmp(codec->codec, "avs3a") == 0;
     bool is_mpegh = strcmp(codec->codec, "mpegh_3d_audio") == 0 || strcmp(codec->codec, "mpegh") == 0;
+    if ((is_av3a || is_mpegh) && p->sample_rate <= 0)
+        p->sample_rate = 48000;
     if (is_mpegh &&
         (codec->codec_tag == MKTAG('m', 'h', 'a', '1') ||
          codec->codec_tag == MKTAG('m', 'h', 'a', '2')) &&

@@ -821,20 +821,12 @@ static void handle_new_stream(demuxer_t *demuxer, int i)
         sh->ff_index = st->index;
         sh->codec->codec = mp_codec_from_av_codec_id(codec->codec_id);
         if (codec->codec_type == AVMEDIA_TYPE_AUDIO &&
-            (codec->codec_tag == MKTAG('a', 'v', '3', 'a') ||
-             codec->codec_tag == MKTAG('A', 'V', '3', 'A') ||
-             codec->codec_tag == MKTAG('a', 'v', 's', '3') ||
-             codec->codec_tag == MKTAG('A', 'V', 'S', '3') ||
-             (priv->avif && strcmp(priv->avif->name, "mpegts") == 0 &&
-              (codec->codec_id == AV_CODEC_ID_NONE ||
-               (codec->codec_id == AV_CODEC_ID_MP3 && codec->sample_rate == 0)))))
-        {
-            sh->codec->codec = "av3a";
-        } else if (codec->codec_type == AVMEDIA_TYPE_AUDIO &&
-                   (codec->codec_tag == MKTAG('m', 'h', 'a', '1') ||
-                    codec->codec_tag == MKTAG('m', 'h', 'a', '2') ||
-                    codec->codec_tag == MKTAG('m', 'h', 'm', '1') ||
-                    codec->codec_tag == MKTAG('m', 'h', 'm', '2')))
+            ((priv->avif && strcmp(priv->avif->name, "mpegts") == 0 &&
+              (codec->codec_tag == 0x2d || codec->codec_tag == 0x2e)) ||
+             codec->codec_tag == MKTAG('m', 'h', 'a', '1') ||
+             codec->codec_tag == MKTAG('m', 'h', 'a', '2') ||
+             codec->codec_tag == MKTAG('m', 'h', 'm', '1') ||
+             codec->codec_tag == MKTAG('m', 'h', 'm', '2')))
         {
             sh->codec->codec = "mpegh_3d_audio";
             if ((codec->codec_tag == MKTAG('m', 'h', 'a', '1') ||
@@ -874,6 +866,16 @@ static void handle_new_stream(demuxer_t *demuxer, int i)
                 }
                 talloc_free(scan);
             }
+        } else if (codec->codec_type == AVMEDIA_TYPE_AUDIO &&
+                   (codec->codec_tag == MKTAG('a', 'v', '3', 'a') ||
+                    codec->codec_tag == MKTAG('A', 'V', '3', 'A') ||
+                    codec->codec_tag == MKTAG('a', 'v', 's', '3') ||
+                    codec->codec_tag == MKTAG('A', 'V', 'S', '3') ||
+                    (priv->avif && strcmp(priv->avif->name, "mpegts") == 0 &&
+                     (codec->codec_id == AV_CODEC_ID_NONE ||
+                      (codec->codec_id == AV_CODEC_ID_MP3 && codec->sample_rate == 0)))))
+        {
+            sh->codec->codec = "av3a";
         }
         sh->codec->codec_tag = codec->codec_tag;
         sh->codec->lav_codecpar = avcodec_parameters_alloc();
