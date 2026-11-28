@@ -172,6 +172,9 @@ struct priv {
      * again after every engine reset. IAMF has no native decoder in mpv: it
      * never goes to host mode. */
     bool iamf;
+    bool auro_pcm;
+    uint8_t *auro_pkt_buf;
+    size_t auro_pkt_cap;
     const uint8_t *iamf_config;
     size_t iamf_config_len;
     bool iamf_config_pending;
@@ -660,12 +663,94 @@ static void process_spatial(struct mp_filter *da, struct priv *p, bool probe_hos
 {
     struct mp_frame inframe = MP_NO_FRAME;
     struct demux_packet *mpkt = NULL;
+    struct demux_packet auro_pkt = {0};
     if (p->draining) {
         /* End of stream: hand on what the engine still holds, a packet's
          * audio per pass, then the EOF held back for it. */
         if (!mp_pin_in_needs_data(da->ppins[1]))
             return;
         probe_host = false;
+    } else if (p->auro_pcm) {
+        if (!mp_pin_in_needs_data(da->ppins[1]))
+            return;
+        if (!ensure_native_child(da, p)) {
+            mp_filter_internal_mark_failed(da);
+            return;
+        }
+        struct mp_pin *child_in = p->native->f->pins[0];
+        struct mp_pin *child_out = p->native->f->pins[1];
+        if (!mp_pin_can_transfer_data(da->ppins[1], child_out)) {
+            if (mp_pin_can_transfer_data(child_in, da->ppins[0])) {
+                struct mp_frame pk = mp_pin_out_read(da->ppins[0]);
+                mp_pin_in_write(child_in, pk);
+                mp_filter_internal_mark_progress(da);
+            }
+            return;
+        }
+        struct mp_frame cf = mp_pin_out_read(child_out);
+        if (mp_pin_can_transfer_data(child_in, da->ppins[0])) {
+            struct mp_frame pk = mp_pin_out_read(da->ppins[0]);
+            mp_pin_in_write(child_in, pk);
+        }
+        if (cf.type == MP_FRAME_EOF) {
+            if (p->decode_thread_live) {
+                p->draining = true;
+                p->eof_frame = cf;
+                mp_filter_internal_mark_progress(da);
+            } else {
+                mp_pin_in_write(da->ppins[1], cf);
+            }
+            return;
+        }
+        if (cf.type != MP_FRAME_AUDIO) {
+            mp_frame_unref(&cf);
+            mp_filter_internal_mark_progress(da);
+            return;
+        }
+        struct mp_aframe *af = cf.data;
+        int fmt = mp_aframe_get_format(af);
+        int nf = mp_aframe_get_size(af);
+        int nch = mp_aframe_get_channels(af);
+        int rate = mp_aframe_get_rate(af);
+        if ((fmt != AF_FORMAT_S32 && fmt != AF_FORMAT_S32P) ||
+            (nch != 6 && nch != 8) || nf <= 0 || rate <= 0)
+        {
+            MP_VERBOSE(da, "non-24bit/non-Auro PCM (%d ch, fmt %d); switching to host\n", nch, fmt);
+            p->auro_pcm = false;
+            p->force_host = true;
+            p->active_path = PATH_HOST;
+            mp_pin_in_write(da->ppins[1], cf);
+            return;
+        }
+        size_t need = 12 + (size_t)nf * (size_t)nch * 4;
+        if (need > p->auro_pkt_cap) {
+            p->auro_pkt_buf = talloc_realloc(p, p->auro_pkt_buf, uint8_t, need);
+            p->auro_pkt_cap = need;
+        }
+        uint8_t *dst = p->auro_pkt_buf;
+        memcpy(dst, "APCM", 4);
+        uint32_t u_ch = (uint32_t)nch, u_rate = (uint32_t)rate;
+        memcpy(dst + 4, &u_ch, 4);
+        memcpy(dst + 8, &u_rate, 4);
+        int32_t *out_pcm = (int32_t *)(dst + 12);
+        uint8_t **planes = mp_aframe_get_data_ro(af);
+        if (fmt == AF_FORMAT_S32) {
+            const int32_t *src = (const int32_t *)planes[0];
+            for (int i = 0; i < nf * nch; i++)
+                out_pcm[i] = src[i] >> 8;
+        } else {
+            for (int i = 0; i < nf; i++) {
+                for (int c = 0; c < nch; c++) {
+                    const int32_t *pl = (const int32_t *)planes[c];
+                    out_pcm[i * nch + c] = pl[i] >> 8;
+                }
+            }
+        }
+        auro_pkt.buffer = dst;
+        auro_pkt.len = (int)need;
+        auro_pkt.pts = mp_aframe_get_pts(af);
+        mpkt = &auro_pkt;
+        mp_frame_unref(&cf);
     } else {
         if (!mp_pin_can_transfer_data(da->ppins[1], da->ppins[0]))
             return;
@@ -971,7 +1056,7 @@ static void process_spatial(struct mp_filter *da, struct priv *p, bool probe_hos
 
 done:
     talloc_free(samples);
-    talloc_free(mpkt);
+    talloc_free(inframe.data);
     if (out) {
         mp_pin_in_write(da->ppins[1], MAKE_FRAME(MP_FRAME_AUDIO, out));
     } else if (failed) {
@@ -1094,7 +1179,10 @@ static struct mp_decoder *create(struct mp_filter *parent,
          strcmp(codec->codec, "eac3") != 0 &&
          strcmp(codec->codec, "ac3") != 0 && strcmp(codec->codec, "dts") != 0 &&
          strcmp(codec->codec, "iamf") != 0 &&
-         strcmp(codec->codec, "av3a") != 0 && strcmp(codec->codec, "avs3a") != 0))
+         strcmp(codec->codec, "av3a") != 0 && strcmp(codec->codec, "avs3a") != 0 &&
+         strcmp(codec->codec, "flac") != 0 &&
+         strcmp(codec->codec, "pcm_s24le") != 0 &&
+         strcmp(codec->codec, "pcm_s32le") != 0))
         return NULL;
 
     /* IAMF extradata is the IAConfigurationBox payload: version 1, a leb128
@@ -1150,7 +1238,16 @@ static struct mp_decoder *create(struct mp_filter *parent,
      * forever (channel-object contract, phase 5). */
     p->source_classified = false;
     bool is_av3a = strcmp(codec->codec, "av3a") == 0 || strcmp(codec->codec, "avs3a") == 0;
-    if (p->iamf || is_av3a) {
+    bool is_pcm_carrier = strcmp(codec->codec, "flac") == 0 ||
+                          strcmp(codec->codec, "pcm_s24le") == 0 ||
+                          strcmp(codec->codec, "pcm_s32le") == 0;
+    p->auro_pcm = is_pcm_carrier &&
+                  (codec->channels.num == 6 || codec->channels.num == 8);
+    if (is_pcm_carrier && !p->auro_pcm) {
+        p->force_host = true;
+        p->source_classified = true;
+    }
+    if (p->iamf || is_av3a || p->auro_pcm) {
         /* Nothing to classify and nothing to fall back to: IAMF/AV3A always
          * render through the engine (the bridge renders every mix/bed/HOA
          * the engine then places), whatever the live channel mode says. */
@@ -1191,7 +1288,7 @@ static struct mp_decoder *create(struct mp_filter *parent,
         /* Tell the bridge which codec the raw access units carry: its raw
          * transport has no data-type byte to distinguish the supported
          * codecs from each other. */
-        .codec               = codec->codec,
+        .codec               = p->auro_pcm ? "auro_pcm" : codec->codec,
         .osc_enabled         = opts->osc ? 1 : 0,
         .osc_port_in         = (uint16_t)opts->osc_rx_port,
         .osc_port_out        = (uint16_t)opts->osc_port,
@@ -1307,6 +1404,12 @@ static void add_decoders(struct mp_decoder_list *list)
                    "Audio Vivid (AVS3-P3) via av3a_bridge and liborender");
     mp_add_decoder(list, "avs3a", "orender",
                    "Audio Vivid (AVS3-P3) via av3a_bridge and liborender");
+    mp_add_decoder(list, "flac", "orender",
+                   "Auro-3D / Spatial audio via liborender");
+    mp_add_decoder(list, "pcm_s24le", "orender",
+                   "Auro-3D / Spatial audio via liborender");
+    mp_add_decoder(list, "pcm_s32le", "orender",
+                   "Auro-3D / Spatial audio via liborender");
 }
 
 const struct mp_decoder_fns ad_orender = {

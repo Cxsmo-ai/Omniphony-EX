@@ -472,7 +472,11 @@ static bool reinit_decoder(struct priv *p)
                strcmp(p->codec->codec, "eac3") == 0 ||
                strcmp(p->codec->codec, "ac3") == 0 ||
                strcmp(p->codec->codec, "dts") == 0 ||
-               strcmp(p->codec->codec, "iamf") == 0) &&
+               strcmp(p->codec->codec, "iamf") == 0 ||
+               ((strcmp(p->codec->codec, "flac") == 0 ||
+                 strcmp(p->codec->codec, "pcm_s24le") == 0 ||
+                 strcmp(p->codec->codec, "pcm_s32le") == 0) &&
+                (p->codec->channels.num == 6 || p->codec->channels.num == 8))) &&
               decoder_list_has(user_list, "orender"))))
         {
             struct mp_decoder_list *ol =
