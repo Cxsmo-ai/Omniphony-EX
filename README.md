@@ -45,9 +45,14 @@ All bridges implement **`bridge_api 0.8.0`**, co-load cleanly in `orender.dll` (
 
 ### Explicitly Gated / Pending Normative Specs
 The following remain intentionally gated until full normative specifications and conformance vectors are available:
-- **Lossless & Legacy High-Rate AVS (`codec_id == 1` / `codec_id == 0`):** Container `dca3` (`Avs3AudioLLSpecificConfig`) probing is implemented; compressed payload decoding (`ll_raw_data_block()` / `ga_raw_data_block()`) remains gated pending `GB/T 33475.3-2018` Chapters 7–8 and `AVS2-P3` reference vectors.
+- **Lossless & Legacy High-Rate AVS (`codec_id == 1` / `codec_id == 0`):** Container `dca3` (`Avs3AudioLLSpecificConfig`) probing is implemented; compressed payload decoding (`ll_raw_data_block()` / `ga_raw_data_block()`) remains gated pending `GB/T 33475.3-2018` Chapters 7–8 and `AVS2-P3` reference vectors. (Inspected `MOLAN-AV3A` and `Dreamello/av3a` also only implement the `audioCodecId == 2` branch.)
 - **`10.2` / `22.2` Compressed Neural Profiles:** Renderer channel-layout mappings are preserved; compressed decoding remains gated pending `GB/T 46271-2025` Annex A/B verification.
 - **AV3A HDMI / S/PDIF Passthrough (`IEC 61937-17:2025`):** 12-byte extended header groundwork (`0x1F` / `Pe`) is implemented in `spdif`; full passthrough remains gated pending `IEC 61937-17:2025` Tables 1–4.
+
+### Verified Test Coverage & Container Notes
+- **Sony 360RA / MPEG-H 3D Audio (`mpegh_bridge.dll` + `mpv`):** Verified `mpv.exe` WASAPI playback (`Selected decoder: orender`, `48000Hz 7.1 8ch float`, exit `0`) on Fraunhofer `mpegh-test-content` `CICP_06` (5.1) baseline & fragmented MP4, `CICP_16` (7.1.4) MP4 (including `--start=0.5` seek), `CICP_19` (7.1.4+4H) `lc_baseline_compatible` MP4, gapless `CICP_16` -> `CICP_19` transition, plus `mhm1`/`mha1` `TRI` and `1 kHz` object/bed MP4 streams. *Note:* MPEG-H inside raw `.ts` (MPEG-TS) is currently misdetected by FFmpeg's `mpegts` demuxer; use MP4 (`mhm1`/`mhm2`/`mha1`/`mha2`).
+- **Audio Vivid (`av3a_bridge.dll` + `mpv`):** Verified compressed AV3A MPEG-TS playback & seeking (`--start=2`, exit `0`) on `playlist_761477780_1710946736.ts` alongside `.av3a` unit & HOA1–HOA7 fixtures.
+- **IAMF (`harletty_iamf_bridge.dll` + `mpv`):** `mpv` routes `A_IAMF` Matroska tracks with `IAConfigurationBox` v1 `CodecPrivate` extradata to `orender`. Raw `.iamf` files are split by FFmpeg's `iamf` demuxer into elementary `opus`/`flac` streams (bypassing `orender`), so mux IAMF into Matroska (`A_IAMF`) for spatial playback.
 
 ---
 
