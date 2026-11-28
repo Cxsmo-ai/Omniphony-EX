@@ -21,14 +21,17 @@ use bridge_api::{
 mod hoa_bed;
 mod metadata;
 mod probe;
+mod vr_effects;
 
 use hoa_bed::HoaBedProjector;
+use vr_effects::VrAudioEffectProcessor;
 
 pub struct Av3aBridge {
     strict: bool,
     stream: FrameStream,
     decoder: Option<BuiltinDecoder>,
     hoa_projector: Option<HoaBedProjector>,
+    vr_effects: VrAudioEffectProcessor,
     float_buf: Vec<f32>,
     hoa_bed_buf: Vec<f32>,
     decoded_samples: u64,
@@ -50,6 +53,7 @@ impl Av3aBridge {
             stream: FrameStream::new(),
             decoder: None,
             hoa_projector: None,
+            vr_effects: VrAudioEffectProcessor::new(),
             float_buf: Vec::new(),
             hoa_bed_buf: Vec::new(),
             decoded_samples: 0,
@@ -70,6 +74,7 @@ impl Av3aBridge {
         if let Some(dec) = self.decoder.as_mut() {
             let _ = dec.reset();
         }
+        self.vr_effects.reset();
         self.channel_tags.clear();
         self.fixed_poses.clear();
         self.declarations_pending = true;
@@ -120,6 +125,21 @@ impl Av3aBridge {
             .map_err(|e| format!("av3a decode: {e}"))?;
 
         let samples_per_ch = usize::try_from(header.samples_per_channel).unwrap_or(1024);
+        if let Some(effect) = dec
+            .last_metadata_values()
+            .and_then(|m| m.static_metadata())
+            .and_then(|s| s.vr_extension_l1.as_ref())
+            .and_then(|vr| vr.render_info.as_ref())
+            .map(|ri| &ri.audio_effect)
+        {
+            self.vr_effects.apply_interleaved(
+                effect,
+                header.sample_rate,
+                usize::from(header.channels),
+                samples_per_ch,
+                &mut self.float_buf,
+            );
+        }
         let pcm_f32: &[f32] = if let Some(proj) = self.hoa_projector.as_ref() {
             proj.project(&self.float_buf, samples_per_ch, &mut self.hoa_bed_buf);
             &self.hoa_bed_buf
