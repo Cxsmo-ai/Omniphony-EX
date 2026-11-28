@@ -301,6 +301,18 @@ pub fn build_metadata_frame(
     })
 }
 
+pub fn av3a_language_to_bcp47(language: Option<u8>) -> Option<&'static str> {
+    match language {
+        Some(0) => Some("zh"),
+        Some(1) => Some("en"),
+        Some(2) => Some("fr"),
+        Some(3) => Some("es"),
+        Some(4) => Some("pt"),
+        Some(5) => Some("de"),
+        _ => None,
+    }
+}
+
 pub fn build_channel_tags(
     header: &FrameHeader,
     meta: Option<&FrameMetadata>,
@@ -320,16 +332,23 @@ pub fn build_channel_tags(
     let total_channels = bed_channels + u32::from(header.objects);
 
     let mut dialogue_channels = Vec::new();
+    let mut dialogue_language: Option<&'static str> = None;
     for obj in static_meta.basic.objects.iter() {
-        let content_has_dialogue = static_meta.basic.contents.iter().any(|content| {
-            content.dialogue.is_some()
-                && content
-                    .object_references
-                    .iter()
-                    .any(|&idx| idx == obj.index)
+        let matching_content = static_meta.basic.contents.iter().find(|content| {
+            content
+                .object_references
+                .iter()
+                .any(|&idx| idx == obj.index)
         });
+        let content_has_dialogue = matching_content.is_some_and(|c| c.dialogue.is_some());
         if obj.dialogue.is_none() && !content_has_dialogue {
             continue;
+        }
+
+        if dialogue_language.is_none() {
+            dialogue_language = av3a_language_to_bcp47(obj.language)
+                .or_else(|| av3a_language_to_bcp47(matching_content.and_then(|c| c.language)))
+                .or_else(|| av3a_language_to_bcp47(static_meta.basic.programme.language));
         }
 
         if header.profile == CodecProfile::Mixed && u32::from(obj.index) < u32::from(header.objects)
@@ -367,7 +386,7 @@ pub fn build_channel_tags(
 
     vec![RChannelTag {
         kind: RString::from("dialogue"),
-        language: RString::new(),
+        language: RString::from(dialogue_language.unwrap_or("")),
         label: RString::from("Dialogue"),
         channels,
     }]
@@ -430,5 +449,17 @@ mod tests {
         assert!((c[0] - (-0.5)).abs() < 1e-6);
         assert!((c[1] - (3.0_f64.sqrt() / 2.0)).abs() < 1e-6);
         assert!(c[2].abs() < 1e-6);
+    }
+
+    #[test]
+    fn av3a_language_codes_map_per_gyt_363() {
+        assert_eq!(av3a_language_to_bcp47(Some(0)), Some("zh"));
+        assert_eq!(av3a_language_to_bcp47(Some(1)), Some("en"));
+        assert_eq!(av3a_language_to_bcp47(Some(2)), Some("fr"));
+        assert_eq!(av3a_language_to_bcp47(Some(3)), Some("es"));
+        assert_eq!(av3a_language_to_bcp47(Some(4)), Some("pt"));
+        assert_eq!(av3a_language_to_bcp47(Some(5)), Some("de"));
+        assert_eq!(av3a_language_to_bcp47(Some(6)), None);
+        assert_eq!(av3a_language_to_bcp47(None), None);
     }
 }
