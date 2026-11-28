@@ -125,6 +125,14 @@ impl Av3aBridge {
             .map_err(|e| format!("av3a decode: {e}"))?;
 
         let samples_per_ch = usize::try_from(header.samples_per_channel).unwrap_or(1024);
+        let (pcm_f32, effect_channels): (&mut [f32], usize) =
+            if let Some(proj) = self.hoa_projector.as_ref() {
+                proj.project(&self.float_buf, samples_per_ch, &mut self.hoa_bed_buf);
+                (&mut self.hoa_bed_buf, hoa_bed::HOA_BED_LABELS.len())
+            } else {
+                (&mut self.float_buf, usize::from(header.channels))
+            };
+
         if let Some(effect) = dec
             .last_metadata_values()
             .and_then(|m| m.static_metadata())
@@ -135,21 +143,15 @@ impl Av3aBridge {
             self.vr_effects.apply_interleaved(
                 effect,
                 header.sample_rate,
-                usize::from(header.channels),
+                effect_channels,
                 samples_per_ch,
-                &mut self.float_buf,
+                pcm_f32,
             );
         }
-        let pcm_f32: &[f32] = if let Some(proj) = self.hoa_projector.as_ref() {
-            proj.project(&self.float_buf, samples_per_ch, &mut self.hoa_bed_buf);
-            &self.hoa_bed_buf
-        } else {
-            &self.float_buf
-        };
 
         let scale = (I32_PCM_FULL_SCALE as f32) / FLOAT_FULL_SCALE;
         let mut pcm = RVec::with_capacity(pcm_f32.len());
-        for &s in pcm_f32 {
+        for &s in pcm_f32.iter() {
             let scaled = (s * scale).round();
             let clamped = scaled.clamp(-(I32_PCM_FULL_SCALE as f32), (I32_PCM_FULL_SCALE - 1) as f32);
             pcm.push(clamped as i32);

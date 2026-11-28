@@ -112,10 +112,10 @@ impl BiquadCoeffs {
 }
 
 /// Source-authored VR `AudioEffect()` processor (T/AI 109.3-2023 §9.22):
-/// executes `effectChain` 0..5 across Gain, 11-band Biquad EQ, and DRC.
+/// executes `effectChain` 0..5 across Gain, 11-band Biquad EQ, and linked-channel DRC.
 pub struct VrAudioEffectProcessor {
     eq_states: [[BiquadState; MAX_EQ_BANDS]; MAX_CHANNELS],
-    drc_env: [f32; MAX_CHANNELS],
+    drc_env: f32,
 }
 
 impl Default for VrAudioEffectProcessor {
@@ -128,13 +128,13 @@ impl VrAudioEffectProcessor {
     pub fn new() -> Self {
         Self {
             eq_states: [[BiquadState::default(); MAX_EQ_BANDS]; MAX_CHANNELS],
-            drc_env: [0.0; MAX_CHANNELS],
+            drc_env: 0.0,
         }
     }
 
     pub fn reset(&mut self) {
         self.eq_states = [[BiquadState::default(); MAX_EQ_BANDS]; MAX_CHANNELS];
-        self.drc_env = [0.0; MAX_CHANNELS];
+        self.drc_env = 0.0;
     }
 
     pub fn apply_interleaved(
@@ -149,6 +149,9 @@ impl VrAudioEffectProcessor {
             return;
         }
         let chain = effect.effect_chain.unwrap_or(0);
+        if chain > 5 {
+            return;
+        }
         match chain {
             0 => {
                 self.apply_gain(effect.gain, channels, samples_per_ch, pcm);
@@ -185,13 +188,14 @@ impl VrAudioEffectProcessor {
                 self.apply_eq(&effect.eq_bands, sample_rate as f32, channels, samples_per_ch, pcm);
                 self.apply_gain(effect.gain, channels, samples_per_ch, pcm);
             }
-            _ => {
+            5 => {
                 if let Some(drc) = effect.drc {
                     self.apply_drc(&drc, sample_rate as f32, channels, samples_per_ch, pcm);
                 }
                 self.apply_gain(effect.gain, channels, samples_per_ch, pcm);
                 self.apply_eq(&effect.eq_bands, sample_rate as f32, channels, samples_per_ch, pcm);
             }
+            _ => unreachable!(),
         }
     }
 
@@ -257,32 +261,38 @@ impl VrAudioEffectProcessor {
         let rel_coeff = (-1.0 / (drc.release_time.max(0.001) * sample_rate)).exp();
         let slope = 1.0 - (1.0 / drc.ratio);
         let active_ch = channels.min(MAX_CHANNELS);
+        let mut env = self.drc_env;
 
-        for ch in 0..active_ch {
-            let mut env = self.drc_env[ch];
-            for frame in 0..samples_per_ch {
-                let idx = frame * channels + ch;
-                let x = pcm[idx] * pre_lin;
-                let level = x.abs();
-                let coeff = if level > env { atk_coeff } else { rel_coeff };
-                env = coeff * env + (1.0 - coeff) * level;
+        for frame in 0..samples_per_ch {
+            let base = frame * channels;
+            let mut peak = 0.0_f32;
+            for ch in 0..active_ch {
+                let x = pcm[base + ch] * pre_lin;
+                pcm[base + ch] = x;
+                peak = peak.max(x.abs());
+            }
 
-                let gain = if env > 1e-9 {
-                    let env_db = 20.0 * env.log10();
-                    if env_db > drc.threshold {
-                        let over = env_db - drc.threshold;
-                        10.0_f32.powf((-over * slope) / 20.0)
-                    } else {
-                        1.0
-                    }
+            let coeff = if peak > env { atk_coeff } else { rel_coeff };
+            env = coeff * env + (1.0 - coeff) * peak;
+
+            let gain = if env > 1e-9 {
+                let env_db = 20.0 * env.log10();
+                if env_db > drc.threshold {
+                    let over = env_db - drc.threshold;
+                    10.0_f32.powf((-over * slope) / 20.0)
                 } else {
                     1.0
-                };
+                }
+            } else {
+                1.0
+            };
 
-                pcm[idx] = x * gain * post_lin;
+            let total_gain = gain * post_lin;
+            for ch in 0..active_ch {
+                pcm[base + ch] *= total_gain;
             }
-            self.drc_env[ch] = env;
         }
+        self.drc_env = env;
     }
 }
 
@@ -322,5 +332,72 @@ mod tests {
         let mut pcm = vec![0.9_f32; 512];
         proc.apply_interleaved(&effect, 48_000, 1, 512, &mut pcm);
         assert!(pcm[511] < 0.5, "DRC should attenuate 0.9 peak below 0.5, got {}", pcm[511]);
+    }
+
+    #[test]
+    fn vr_effect_all_six_chain_orders_and_reserved_bypass() {
+        let mut proc = VrAudioEffectProcessor::new();
+        for chain in 0..=5 {
+            proc.reset();
+            let effect = VrAudioEffectMetadata {
+                effect_chain: Some(chain),
+                gain: Some(-6.0),
+                ..Default::default()
+            };
+            let mut pcm = [1.0_f32; 8];
+            proc.apply_interleaved(&effect, 48_000, 2, 4, &mut pcm);
+            assert!(pcm.iter().all(|s| s.is_finite() && *s < 0.6));
+        }
+
+        proc.reset();
+        let reserved = VrAudioEffectMetadata {
+            effect_chain: Some(6),
+            gain: Some(-12.0),
+            ..Default::default()
+        };
+        let mut untouched = [0.75_f32; 4];
+        proc.apply_interleaved(&reserved, 48_000, 2, 2, &mut untouched);
+        assert_eq!(untouched, [0.75_f32; 4]);
+    }
+
+    #[test]
+    fn vr_effect_drc_linked_preserves_spatial_balance() {
+        let mut proc = VrAudioEffectProcessor::new();
+        let effect = VrAudioEffectMetadata {
+            effect_chain: Some(0),
+            drc: Some(VrDrcMetadata {
+                attack_time: 0.0001,
+                release_time: 0.05,
+                threshold: -12.0,
+                pre_gain: 0.0,
+                post_gain: 0.0,
+                ratio: 4.0,
+            }),
+            ..Default::default()
+        };
+        // Left = 0.8, Right = 0.2 (4:1 spatial ratio)
+        let mut pcm = Vec::with_capacity(512 * 2);
+        for _ in 0..512 {
+            pcm.push(0.8);
+            pcm.push(0.2);
+        }
+        proc.apply_interleaved(&effect, 48_000, 2, 512, &mut pcm);
+        let l = pcm[511 * 2];
+        let r = pcm[511 * 2 + 1];
+        assert!((l / r - 4.0).abs() < 1e-4, "linked DRC must preserve 4:1 L/R ratio, got {}", l / r);
+    }
+
+    #[test]
+    fn vr_effect_all_eq_types_and_nyquist_guard() {
+        for eq_type in 0..=4 {
+            let band = VrEqBandMetadata {
+                eq_type,
+                center_frequency: 1_000.0,
+                q: 1.0,
+                gain: 3.0,
+            };
+            assert!(BiquadCoeffs::from_band(&band, 48_000.0).is_some());
+            assert!(BiquadCoeffs::from_band(&band, 1_500.0).is_none()); // above Nyquist
+        }
     }
 }
