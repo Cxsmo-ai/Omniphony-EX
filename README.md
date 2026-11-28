@@ -9,6 +9,7 @@
 <br />
 
 [![Audio Vivid](https://img.shields.io/badge/Audio_Vivid-AV3A_%7C_HOA1--7_%7C_Objects-00d2c4?style=for-the-badge)](https://github.com/Cxsmo-org/Omniphony-EX)
+[![Sony 360RA / MPEG-H](https://img.shields.io/badge/Sony_360RA-MPEG--H_3D_Audio_(mpegh__bridge)-7c5cff?style=for-the-badge)](https://github.com/Cxsmo-org/Omniphony-EX)
 [![Dolby Atmos](https://img.shields.io/badge/Dolby_Atmos-TrueHD_%7C_EAC3--JOC_%7C_AC--4-31d8ff?style=for-the-badge)](https://github.com/Cxsmo-org/Omniphony-EX)
 [![Auro-3D & DTS:X](https://img.shields.io/badge/Auro--3D_%26_DTS:X-Spatial_Beds_%26_Objects-00ff88?style=for-the-badge)](https://github.com/Cxsmo-org/Omniphony-EX)
 [![bridge_api](https://img.shields.io/badge/bridge__api-v0.8.0_%7C_Native_HOA7-f5c400?style=for-the-badge)](https://github.com/Cxsmo-org/Omniphony-EX)
@@ -19,7 +20,7 @@
 
 ## Overview
 
-**Omniphony EX** (`v1.1.0`) combines the patched `mpv` spatial audio player (`--ad=orender`, bundled with `radiant_lyrics.lua` for 60fps synced lyrics & animated cover art), the native Rust **AVS3-P3 / Audio Vivid (`av3a_bridge` + `avs3a-rust`)** decoder, the **OxideAV Dolby AC-4** adapter (`omnifusion_ac4_adapter.dll`), the **Harletty `0.9.0`** bridges (`dolby`, `dts`, `iamf` with statically linked `libopus 1.5.2`), and the **`bridge_api 0.8.0` `orender.dll`** spatial runtime for **Omniphony Studio** (with SOFA HRTF binaural headphones, custom speaker layouts, native HOA1–HOA7, and head tracking).
+**Omniphony EX** (`v1.2.0`) combines the patched `mpv` spatial audio player (`--ad=orender`, bundled with `radiant_lyrics.lua` for 60fps synced lyrics & animated cover art), the native Rust **AVS3-P3 / Audio Vivid (`av3a_bridge` + `avs3a-rust`)** decoder, the **Sony 360 Reality Audio / MPEG-H 3D Audio (`mpegh_bridge`)** external-rendering decoder (`ittiam-systems/libmpegh` `-DLC_LEVEL_4=ON`), the **OxideAV Dolby AC-4** adapter (`omnifusion_ac4_adapter.dll`), the **Harletty `0.9.0`** bridges (`dolby`, `dts`, `iamf` with statically linked `libopus 1.5.2`), and the **`bridge_api 0.8.0` `orender.dll`** spatial runtime for **Omniphony Studio** (with SOFA HRTF binaural headphones, custom speaker layouts, native HOA1–HOA7, and head tracking).
 
 ![Omniphony Studio streaming Audio Vivid via Omniphony EX](assets/omniphony_studio_av3a.png)
 
@@ -29,11 +30,12 @@
 
 ## Supported Spatial & Immersive Audio Formats
 
-All bridges implement **`bridge_api 0.8.0`**, co-load cleanly in `orender.dll` (`av3a, ac4, ac4_ims, ac4_stereo, ac4_ajoc, ac4_objects, dolby, dts, auro, iamf`), and render directly to WASAPI or **Omniphony Studio** without intermediate WAV conversion.
+All bridges implement **`bridge_api 0.8.0`**, co-load cleanly in `orender.dll` (`av3a, mpegh, ac4, ac4_ims, ac4_stereo, ac4_ajoc, ac4_objects, dolby, dts, auro, iamf`), and render directly to WASAPI or **Omniphony Studio** without intermediate WAV conversion.
 
 | Format Family | Codecs & Layouts Supported | Bridge / Decoder |
 | --- | --- | --- |
 | **Audio Vivid (`AV3A` / `AVS3-P3`)** | Neural full-rate (`codec_id == 2`: `1.0`, `2.0`, `4.0`, `5.1`, `7.1`, `5.1.2`, `5.1.4`, `7.1.2`, `7.1.4`), `10.2`/`22.2` channel layout labels, Dynamic Objects & Hybrid Mixed Beds (`5.1.4 + Objects`, per-frame `REvent` poses/size/gain/ramp), Native `HOA1`–`HOA7` (up to 64ch ACN/SN3D + diffuse + L2 negotiation, plus 7.1.4 bed projection fallback), GY/T 363 dialogue `channel_tags` + BCP-47 (`zh`, `en`, `fr`, `es`, `pt`, `de`), presentation/complementary-group selection, T/AI 109.3-2023 §9.22 VR `AudioEffect()` (Gain, 11-band EQ, DRC), and T/UWA 009.2-2-2025 `dca3` (`Avs3AudioLLSpecificConfig`) container probe groundwork | `av3a_bridge.dll` (`avs3a-rust`, included) |
+| **Sony 360 Reality Audio / MPEG-H 3D Audio** | `mhm1`/`mhm2` (MHAS), `mha1`/`mha2` (`mhaC` raw access units), and `.mhas` bitstreams via `ittiam-systems/libmpegh` (`-DLC_LEVEL_4=ON`, `extrn_rend_flag = 1`); emits unrendered channel beds, OAM dynamic objects (`REvent` Cartesian poses), and HOA metadata | `mpegh_bridge.dll` (`libmpegh`, included) |
 | **Dolby AC-4** | `AC-4` 5.1 / 5.1.4 / 7.1.4, `AC-4 IMS` (Immersive Stereo), `AC-4 A-JOC`, `AC-4 Objects`, direct in-process WASAPI output | `omnifusion_ac4_adapter.dll` (`bridge_api 0.8.0`, included) |
 | **Dolby TrueHD / E-AC-3 / AC-3** | `Dolby TrueHD + Dolby Atmos` (up to 7.1.4 + dynamic objects), `Dolby Digital Plus (E-AC-3 JOC)`, `Dolby Digital (AC-3)` | `harletty_dolby_bridge.dll` (`harletty 0.9.0`, `bridge_api 0.8.0`) |
 | **Auro-3D** | `Auro-3D` (`9.1`, `10.1`, `11.1`, `13.1` height layers over `DTS-HD MA` or unfolded PCM carrier with `auro` sphere placement poses) | `harletty_dts_bridge.dll` (`harletty 0.9.0`, `bridge_api 0.8.0`) |
@@ -53,11 +55,12 @@ The following remain intentionally gated until full normative specifications and
 
 | Path | Contents |
 | --- | --- |
-| `mpv-source/` | Full patched `mpv` source tree (`ad_orender` + `av3a`/`avs3a`/`ac4`/`truehd`/`eac3`/`ac3`/`dts`/`iamf` codec registration) |
+| `mpv-source/` | Full patched `mpv` source tree (`ad_orender` + `av3a`/`avs3a`/`mpegh_3d_audio`/`mha1`/`mha2`/`mhm1`/`mhm2`/`ac4`/`truehd`/`eac3`/`ac3`/`dts`/`iamf`/Auro-3D PCM registration) |
 | `av3a_bridge/` | Native Rust `bridge_api 0.8.0` plugin for Audio Vivid (`AV3A` / `AVS3-P3`) |
+| `mpegh_bridge/` | Rust + C (`libmpegh` external-rendering) `bridge_api 0.8.0` plugin for Sony 360RA / MPEG-H 3D Audio |
 | `avs3a-rust/` | Native Rust `AVS3-P3` bitstream parser & neural/HOA decoder |
 | `bridge_api/` | Vendored `bridge_api 0.8.0` crate so the repo builds self-contained |
-| `runtime/mpv/` | Prebuilt Windows x64 `mpv.exe`, `mpv.com`, `orender.dll` (`0.8.0`), `av3a_bridge.dll` (`0.8.0`), FFmpeg dependencies, and `radiant_lyrics.lua` |
+| `runtime/mpv/` | Prebuilt Windows x64 `mpv.exe`, `mpv.com`, `orender.dll` (`0.8.0`), `av3a_bridge.dll`, `mpegh_bridge.dll`, FFmpeg dependencies, and `radiant_lyrics.lua` |
 | `runtime/harletty/` | Prebuilt `harletty 0.9.0` bridges (`harletty_dolby_bridge.dll`, `harletty_dts_bridge.dll`, `harletty_iamf_bridge.dll`) |
 | `runtime/oxideav-ac4/` | Prebuilt `omnifusion_ac4_adapter.dll` (`bridge_api 0.8.0`) for direct AC-4 / AC-4 IMS playback |
 
@@ -66,7 +69,7 @@ The following remain intentionally gated until full normative specifications and
 ## Easy Release Setup Guide (Files & URLs + Studio + SOFA + Config)
 
 ### 1. Download & Extract the Release ZIPs
-Download both ZIPs from **[Releases (`v1.1.0`)](https://github.com/Cxsmo-org/Omniphony-EX/releases/tag/v1.1.0)**:
+Download both ZIPs from **[Releases (`v1.2.0`)](https://github.com/Cxsmo-org/Omniphony-EX/releases/tag/v1.2.0)**:
 1. **`Omniphony-Studio-SOFA-Config-win64.zip`** — extract to e.g. `C:\Omniphony-EX\studio\`
 2. **`Omniphony-EX-mpv-win64.zip`** — extract to e.g. `C:\Omniphony-EX\mpv\`
 
@@ -75,12 +78,13 @@ Download both ZIPs from **[Releases (`v1.1.0`)](https://github.com/Cxsmo-org/Omn
    - It automatically copies the included portable `config.yaml` into `C:\ProgramData\omniphony\config.yaml` (if one does not already exist) and launches `omniphony-studio-egui.exe`.
    - `config.yaml` comes preconfigured for **`binaural`** headphone mode with **SOFA HRTF** (`.\hrtf\Meta_Universal_HRTF_48k_16384pts_128tap_Omniphony.sofa`; a 192 kHz / 512-tap `.sofa` is also included in `hrtf\`).
 2. In **Omniphony Studio**, verify or select your Windows **Output Device** (headphones, DAC, or Voicemeeter Input).
-3. *(Optional — auto-load all bridges)* In `C:\ProgramData\omniphony\config.yaml` under `render.bridge_paths`, point to the DLLs inside `C:\Omniphony-EX\mpv\bridges\` so `orender.dll` auto-detects every format (`av3a`, `ac4`, `truehd`, `eac3`, `dts`, `auro`, `iamf`):
+3. *(Optional — auto-load all bridges)* In `C:\ProgramData\omniphony\config.yaml` under `render.bridge_paths`, point to the DLLs inside `C:\Omniphony-EX\mpv\bridges\` so `orender.dll` auto-detects every format (`av3a`, `mpegh`, `ac4`, `truehd`, `eac3`, `dts`, `auro`, `iamf`):
    ```yaml
    render:
      output_backend: wasapi
      bridge_paths:
        - C:\Omniphony-EX\mpv\bridges\av3a_bridge.dll
+       - C:\Omniphony-EX\mpv\bridges\mpegh_bridge.dll
        - C:\Omniphony-EX\mpv\bridges\omnifusion_ac4_adapter.dll
        - C:\Omniphony-EX\mpv\bridges\harletty_dolby_bridge.dll
        - C:\Omniphony-EX\mpv\bridges\harletty_dts_bridge.dll
@@ -130,9 +134,13 @@ C:\Omniphony-EX\mpv\mpv.com --no-config --ao=wasapi `
   .\avs3a-rust\tests\fixtures\test.av3a
 ```
 
-## Building `av3a_bridge` from Source
+## Building `av3a_bridge` & `mpegh_bridge` from Source
 
 ```powershell
 cargo +1.98.1 test --manifest-path .\av3a_bridge\Cargo.toml --lib
 cargo +1.98.1 build --release --manifest-path .\av3a_bridge\Cargo.toml
+
+# mpegh_bridge requires ittiam-systems/libmpegh built with -DLC_LEVEL_4=ON (LIBMPEGH_ROOT)
+cargo test --release --manifest-path .\mpegh_bridge\Cargo.toml --lib
+cargo build --release --manifest-path .\mpegh_bridge\Cargo.toml
 ```
