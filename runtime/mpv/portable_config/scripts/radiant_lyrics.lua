@@ -1,0 +1,998 @@
+-- Radiant Lyrics Native Port for mpv
+-- Ported from https://github.com/meowarex/TidaLuna-Plugins/tree/main/plugins/radiant-lyrics-luna
+-- Renders synced LRC / enhanced-LRC / NetEase YRC karaoke lyrics natively over animated cover art
+-- via libass OSD overlays, with a full tabbed, mouse-clickable Settings GUI + persisted config.
+
+local mp = require("mp")
+local options = require("mp.options")
+local utils = require("mp.utils")
+
+-- ─── Settings (full parity with RadiantLyrics Settings.tsx) ─────────────────
+local opts = {
+    lyrics_enabled = true,
+    lyrics_glow_enabled = true,
+    text_glow = 30,
+    lyrics_style = 2,            -- 0 = Classic, 1 = Modern, 2 = Radiant
+    lyrics_font_size = 100,      -- percentage (50..200)
+    blur_inactive = true,
+    context_aware_lyrics = true,
+    bubbled_lyrics = true,
+    romanize_lyrics = false,
+    translate_lyrics = false,
+    translate_language = "english",
+    lyrics_api = true,
+    allow_ai = true,
+    radiant_ai = true,
+    toast_level = 1,             -- 0 = none, 1 = errors, 2 = all
+    syllable_look = "Standard",  -- "Standard" | "Legacy"
+    show_instrumental_dots = true,
+    rising_words = true,
+    syllable_ease = false,
+    lyrics_offset_ms = 0,
+    hide_ui_enabled = false,
+    player_bar_visible = false,
+    quality_progress_color = true,
+    integrated_seek_bar = false,
+    floating_player_bar = false,
+    player_bar_radius = 0,
+    player_bar_spacing = 0,
+    player_bar_blur = true,
+    player_bar_blur_amount = 15,
+    player_bar_tint_enabled = true,
+    player_bar_tint = 5,
+    player_bar_tint_color = "#000000",
+    backdrop_enabled = true,
+    animated_artwork = true,
+    animated_artwork_fps = 25,
+    cover_transitions = true,
+    cover_transition_secs = 3,
+    cover_follow_crossfade = true,
+    backdrop_style = 0,          -- 0 = Dynamic, 1 = Blur, 2 = Solid
+    backdrop_playback_reactive = true,
+    cover_everywhere = true,
+    performance_mode = false,
+    backdrop_opacity = 75,
+    backdrop_warp = 100,
+    backdrop_blur_passes = 6,
+    backdrop_speed = 175,
+    backdrop_contrast = 125,
+    backdrop_saturation = 125,
+    backdrop_dithering = 15,
+    backdrop_scale = 100,
+    backdrop_darken = 80,
+    lrc_url = "",
+    font_name = "Segoe UI",
+}
+
+local DEFAULTS = {}
+for k, v in pairs(opts) do DEFAULTS[k] = v end
+
+options.read_options(opts, "radiant_lyrics")
+
+-- ─── State ──────────────────────────────────────────────────────────────────
+local osd_backdrop = mp.create_osd_overlay("ass-events")
+local osd_lyrics   = mp.create_osd_overlay("ass-events")
+local osd_bar      = mp.create_osd_overlay("ass-events")
+local osd_menu     = mp.create_osd_overlay("ass-events")
+osd_backdrop.z = 1
+osd_lyrics.z   = 2
+osd_bar.z      = 3
+osd_menu.z     = 4
+
+local lines = {}
+local active_idx = 0
+local last_line_change = 0
+local track_loaded_wall = 0
+local sync_pos = 0
+local sync_wall = 0
+local sync_paused = false
+local sync_speed = 1.0
+local track_title = ""
+local track_artist = ""
+local track_quality = ""
+local menu_open = false
+local menu_tab = 1
+local menu_idx = 1
+local menu_scroll = 0
+local audio_menu_open = false
+local audio_menu_idx = 1
+local audio_menu_scroll = 0
+local audio_devices = {}
+local last_mouse_wall = 0
+local render_timer = nil
+local art_timer = nil
+
+-- ─── Helpers ────────────────────────────────────────────────────────────────
+local function clamp(x, lo, hi)
+    if x < lo then return lo end
+    if x > hi then return hi end
+    return x
+end
+
+local function toast(msg, level)
+    level = level or 2
+    if opts.toast_level >= level then
+        mp.osd_message("[Radiant Lyrics] " .. msg, 2.5)
+    end
+end
+
+local function ass_escape(s)
+    if not s then return "" end
+    s = tostring(s)
+    s = s:gsub("\\", "\\\\")
+    s = s:gsub("{", "\\{")
+    s = s:gsub("}", "\\}")
+    s = s:gsub("\r", "")
+    s = s:gsub("\n", "\\N")
+    return s
+end
+
+local function hex_to_ass_bgr(hex)
+    hex = tostring(hex or "#000000"):gsub("#", "")
+    if #hex ~= 6 then return "000000" end
+    return hex:sub(5, 6) .. hex:sub(3, 4) .. hex:sub(1, 2)
+end
+
+local function alpha_hex(opacity_0_to_100)
+    local a = math.floor(clamp(100 - opacity_0_to_100, 0, 100) * 2.55 + 0.5)
+    return string.format("%02X", a)
+end
+
+local function rounded_rect_path(x, y, w, h, r)
+    r = math.min(r, w / 2, h / 2)
+    local k = r * 0.55228475
+    return string.format(
+        "m %.1f %.1f l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f " ..
+        "l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f " ..
+        "l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f " ..
+        "l %.1f %.1f b %.1f %.1f %.1f %.1f %.1f %.1f",
+        x + r, y, x + w - r, y,
+        x + w - r + k, y, x + w, y + r - k, x + w, y + r,
+        x + w, y + h - r,
+        x + w, y + h - r + k, x + w - r + k, y + h, x + w - r, y + h,
+        x + r, y + h,
+        x + r - k, y + h, x, y + h - r + k, x, y + h - r,
+        x, y + r,
+        x, y + r - k, x + r - k, y, x + r, y
+    )
+end
+
+-- ─── LRC / Enhanced-LRC / NetEase YRC Parsers ───────────────────────────────
+local function parse_timestamp(mm, ss, frac)
+    return (tonumber(mm) or 0) * 60 + (tonumber(ss) or 0) + (tonumber("0." .. (frac or "0")) or 0)
+end
+
+local function parse_enhanced_words(text)
+    local words, has_tags, pos = {}, false, 1
+    while pos <= #text do
+        local s, e, mm, ss, frac = text:find("<(%d+):(%d+)[%.%:](%d+)>", pos)
+        if not s then
+            local rem = text:sub(pos)
+            if has_tags and rem ~= "" then
+                table.insert(words, { time = words[#words] and words[#words].time or 0, text = rem })
+            end
+            break
+        end
+        has_tags = true
+        if s > pos then
+            local pre = text:sub(pos, s - 1)
+            if pre ~= "" then table.insert(words, { time = parse_timestamp(mm, ss, frac), text = pre }) end
+        end
+        local ns = text:find("<(%d+):(%d+)[%.%:](%d+)>", e + 1)
+        local chunk = ns and text:sub(e + 1, ns - 1) or text:sub(e + 1)
+        table.insert(words, { time = parse_timestamp(mm, ss, frac), text = chunk })
+        pos = ns or (#text + 1)
+    end
+    return has_tags and words or nil
+end
+
+local function strip_word_tags(text)
+    return (text:gsub("<%d+:%d+[%.%:]%d+>", ""))
+end
+
+local function parse_lrc(raw)
+    if not raw or raw == "" then return {} end
+    local parsed, offset_ms = {}, 0
+    for raw_line in raw:gmatch("[^\r\n]+") do
+        local off = raw_line:match("^%[offset:([+-]?%d+)%]")
+        if off then
+            offset_ms = tonumber(off) or 0
+        else
+            local tags, rest = {}, raw_line
+            while true do
+                local mm, ss, frac, tail = rest:match("^%[(%d+):(%d+)[%.%:](%d+)%](.*)$")
+                if not mm then
+                    mm, ss, tail = rest:match("^%[(%d+):(%d+)%](.*)$")
+                    frac = "0"
+                end
+                if not mm then break end
+                table.insert(tags, parse_timestamp(mm, ss, frac) - (offset_ms / 1000.0))
+                rest = tail
+            end
+            if #tags > 0 then
+                local clean = strip_word_tags(rest):gsub("^%s+", ""):gsub("%s+$", "")
+                local words = parse_enhanced_words(rest)
+                for _, t in ipairs(tags) do
+                    table.insert(parsed, { time = t, text = clean, words = words })
+                end
+            end
+        end
+    end
+    table.sort(parsed, function(a, b) return a.time < b.time end)
+    local merged = {}
+    for _, item in ipairs(parsed) do
+        local prev = merged[#merged]
+        if prev and math.abs(prev.time - item.time) < 0.05 and item.text ~= "" then
+            if not prev.trans then prev.trans = item.text elseif not prev.roma then prev.roma = item.text end
+        else
+            table.insert(merged, item)
+        end
+    end
+    return merged
+end
+
+local function parse_yrc(raw)
+    if not raw or raw == "" then return {} end
+    local parsed = {}
+    for raw_line in raw:gmatch("[^\r\n]+") do
+        local ls, ld, rest = raw_line:match("^%[(%d+),(%d+)%](.*)$")
+        if ls and rest then
+            local words, full, pos = {}, {}, 1
+            while pos <= #rest do
+                local s, e, ws, wd = rest:find("%((%d+),(%d+),%d+%)", pos)
+                if not s then break end
+                local ns = rest:find("%(%d+,%d+,%d+%)", e + 1)
+                local wtxt = ns and rest:sub(e + 1, ns - 1) or rest:sub(e + 1)
+                table.insert(words, { time = tonumber(ws) / 1000.0, dur = (tonumber(wd) or 0) / 1000.0, text = wtxt })
+                table.insert(full, wtxt)
+                pos = ns or (#rest + 1)
+            end
+            local text = table.concat(full):gsub("^%s+", ""):gsub("%s+$", "")
+            table.insert(parsed, { time = tonumber(ls) / 1000.0, dur = (tonumber(ld) or 0) / 1000.0, text = text, words = #words > 0 and words or nil })
+        end
+    end
+    table.sort(parsed, function(a, b) return a.time < b.time end)
+    return parsed
+end
+
+local function attach_sub_lrc(base_lines, sub_raw, field)
+    if not sub_raw or sub_raw == "" or #base_lines == 0 then return end
+    for _, s in ipairs(parse_lrc(sub_raw)) do
+        if s.text ~= "" then
+            local best_i, best_d = nil, 0.35
+            for i, b in ipairs(base_lines) do
+                local d = math.abs(b.time - s.time)
+                if d < best_d then best_d = d; best_i = i end
+            end
+            if best_i and not base_lines[best_i][field] then base_lines[best_i][field] = s.text end
+        end
+    end
+end
+
+-- ─── Lyrics Loader ──────────────────────────────────────────────────────────
+local function read_file_text(path)
+    local f = io.open(path, "rb")
+    if not f then return nil end
+    local content = f:read("*a")
+    f:close()
+    if content and content:sub(1, 3) == "\239\187\191" then content = content:sub(4) end
+    return content
+end
+
+local function fetch_http_text(url)
+    if not url or url == "" then return nil end
+    local res = mp.command_native({
+        name = "subprocess", playback_only = false, capture_stdout = true,
+        args = { "curl.exe", "-sS", "-L", "--max-time", "8", url },
+    })
+    if res and res.status == 0 and res.stdout and res.stdout ~= "" then return res.stdout end
+    return nil
+end
+
+local function load_lyrics_for_current_track()
+    lines = {}
+    active_idx = 0
+    local path = mp.get_property("path") or ""
+    local meta = mp.get_property_native("metadata") or {}
+    track_title = meta.title or meta.TITLE or mp.get_property("media-title") or ""
+    if track_title:match("^[A-Za-z0-9%+/=_-]+$") and #track_title > 20 then track_title = "Now Playing" end
+    track_artist = meta.artist or meta.ARTIST or meta.album_artist or ""
+    local fmt = mp.get_property("audio-codec-name") or ""
+    local sr = mp.get_property_number("audio-params/samplerate") or 0
+    track_quality = fmt ~= "" and (fmt:upper() .. (sr > 0 and string.format(" %.1f kHz", sr / 1000) or "")) or ""
+
+    if path ~= "" and not path:match("^https?://") then
+        local stem = path:match("^(.*)%.[a-zA-Z0-9]+$") or path
+        for _, ext in ipairs({ ".elrc", ".lrc", ".LRC" }) do
+            local txt = read_file_text(stem .. ext)
+            if txt then
+                lines = parse_lrc(txt)
+                if #lines > 0 then toast("Loaded sidecar " .. ext, 2); return end
+            end
+        end
+    end
+
+    for _, key in ipairs({ "LYRICS", "lyrics", "SYNCEDLYRICS", "UNSYNCEDLYRICS", "TXXX:LYRICS" }) do
+        local val = meta[key]
+        if type(val) == "string" and val ~= "" then
+            local parsed = parse_lrc(val)
+            if #parsed > 0 then lines = parsed; toast("Loaded embedded synced lyrics", 2); return end
+        end
+    end
+
+    if opts.lrc_url ~= "" then
+        mp.msg.info("Fetching LRC URL: " .. opts.lrc_url)
+        local raw = fetch_http_text(opts.lrc_url)
+        if raw then
+            if raw:sub(1, 1) == "{" then
+                local ok, j = pcall(utils.parse_json, raw)
+                if ok and type(j) == "table" then
+                    if type(j.yrc) == "string" and j.yrc ~= "" then lines = parse_yrc(j.yrc) end
+                    if #lines == 0 and type(j.lrc) == "string" and j.lrc ~= "" then lines = parse_lrc(j.lrc) end
+                    if #lines > 0 then
+                        if type(j.tlyric) == "string" then attach_sub_lrc(lines, j.tlyric, "trans") end
+                        if type(j.romalrc) == "string" then attach_sub_lrc(lines, j.romalrc, "roma") end
+                        toast("Loaded remote NetEase lyrics" .. (j.yrc and j.yrc ~= "" and " (karaoke)" or ""), 2)
+                        return
+                    end
+                end
+            else
+                lines = parse_lrc(raw)
+                if #lines > 0 then toast("Loaded remote LRC", 2); return end
+            end
+        end
+    end
+
+    if opts.lyrics_api and track_title ~= "" and track_artist ~= "" then
+        local q = string.format("https://lrclib.net/api/get?artist_name=%s&track_name=%s", track_artist:gsub(" ", "%%20"), track_title:gsub(" ", "%%20"))
+        local raw = fetch_http_text(q)
+        if raw and raw:sub(1, 1) == "{" then
+            local ok, j = pcall(utils.parse_json, raw)
+            if ok and type(j) == "table" and type(j.syncedLyrics) == "string" then
+                lines = parse_lrc(j.syncedLyrics)
+                if #lines > 0 then toast("Loaded lyrics from LRCLIB", 2); return end
+            end
+        end
+    end
+end
+
+-- ─── Animated Cover Art Engine ──────────────────────────────────────────────
+local function is_still_cover()
+    local vid = mp.get_property_number("vid")
+    if not vid then return false end
+    local fps = mp.get_property_number("container-fps") or 0
+    return fps <= 2
+end
+
+local function update_animated_artwork()
+    if not is_still_cover() then return end
+    if not opts.animated_artwork or opts.performance_mode then
+        mp.set_property_number("video-zoom", opts.cover_everywhere and 0.12 or 0)
+        mp.set_property_number("video-pan-x", 0)
+        mp.set_property_number("video-pan-y", 0)
+        return
+    end
+    local now_w = mp.get_time()
+    local speed_mul = clamp(opts.backdrop_speed / 175.0, 0.2, 3.0)
+    local base_zoom = opts.cover_everywhere and 0.22 or 0.06
+    local trans_zoom = 0
+    if opts.cover_transitions and track_loaded_wall > 0 then
+        local elapsed = now_w - track_loaded_wall
+        local dur = math.max(0.5, opts.cover_transition_secs)
+        if elapsed < dur then
+            local p = 1.0 - (elapsed / dur)
+            trans_zoom = 0.14 * (p * p)
+        end
+    end
+    local breath = (not sync_paused or not opts.backdrop_playback_reactive)
+        and (0.045 * math.sin(now_w * 0.55 * speed_mul))
+        or 0
+    local pan_x = (not sync_paused) and (0.025 * math.sin(now_w * 0.35 * speed_mul)) or 0
+    local pan_y = (not sync_paused) and (0.020 * math.cos(now_w * 0.28 * speed_mul)) or 0
+    mp.set_property_number("video-zoom", base_zoom + trans_zoom + breath)
+    mp.set_property_number("video-pan-x", pan_x)
+    mp.set_property_number("video-pan-y", pan_y)
+end
+
+local function restart_art_timer()
+    if art_timer then art_timer:kill(); art_timer = nil end
+    local fps = clamp(opts.animated_artwork_fps or 25, 5, 60)
+    art_timer = mp.add_periodic_timer(1.0 / fps, update_animated_artwork)
+end
+
+-- ─── Tabbed Settings GUI Definitions (All Radiant Lyrics Settings) ──────────
+local TABS = {
+    {
+        name = "Lyrics",
+        items = {
+            { key = "lyrics_enabled",         label = "Lyrics Overlay",           kind = "bool" },
+            { key = "lyrics_style",           label = "Lyrics Style",             kind = "enum", choices = { [0] = "Classic", [1] = "Modern", [2] = "Radiant" }, min = 0, max = 2 },
+            { key = "lyrics_font_size",       label = "Font Size (%)",            kind = "int",  step = 10, min = 50, max = 200 },
+            { key = "lyrics_glow_enabled",    label = "Text Glow",                kind = "bool" },
+            { key = "text_glow",              label = "Glow Intensity",           kind = "int",  step = 5,  min = 0,  max = 100 },
+            { key = "blur_inactive",          label = "Blur Inactive Lines",      kind = "bool" },
+            { key = "context_aware_lyrics",   label = "Context-Aware Fade",       kind = "bool" },
+            { key = "bubbled_lyrics",         label = "Bubbled Active Line",      kind = "bool" },
+            { key = "rising_words",           label = "Rising Words",             kind = "bool" },
+            { key = "show_instrumental_dots", label = "Instrumental Dots",        kind = "bool" },
+            { key = "syllable_look",          label = "Syllable Look",            kind = "str_enum", choices = { "Standard", "Legacy" } },
+            { key = "syllable_ease",          label = "Syllable Ease",            kind = "bool" },
+            { key = "lyrics_offset_ms",       label = "Lyrics Offset (ms)",       kind = "int",  step = 25, min = -5000, max = 5000 },
+        },
+    },
+    {
+        name = "Translation & API",
+        items = {
+            { key = "translate_lyrics",       label = "Translate Lyrics",         kind = "bool" },
+            { key = "translate_language",     label = "Translate Language",       kind = "str_enum", choices = { "english", "spanish", "french", "german", "portuguese", "italian", "russian", "japanese", "korean", "chinese" } },
+            { key = "romanize_lyrics",        label = "Romanize Lyrics",          kind = "bool" },
+            { key = "lyrics_api",             label = "Online Lyrics API",        kind = "bool" },
+            { key = "allow_ai",               label = "Allow AI Features",        kind = "bool" },
+            { key = "radiant_ai",             label = "Radiant AI Sync",          kind = "bool" },
+            { key = "toast_level",            label = "Toast Notifications",      kind = "enum", choices = { [0] = "None", [1] = "Errors", [2] = "All" }, min = 0, max = 2 },
+        },
+    },
+    {
+        name = "Cover & Backdrop",
+        items = {
+            { key = "backdrop_enabled",           label = "Backdrop Enabled",         kind = "bool" },
+            { key = "backdrop_style",             label = "Backdrop Style",           kind = "enum", choices = { [0] = "Dynamic", [1] = "Blur", [2] = "Solid" }, min = 0, max = 2 },
+            { key = "animated_artwork",           label = "Animated Cover Art",       kind = "bool" },
+            { key = "animated_artwork_fps",       label = "Artwork FPS",              kind = "int",  step = 5,  min = 5,   max = 60 },
+            { key = "cover_transitions",          label = "Cover Transitions",        kind = "bool" },
+            { key = "cover_transition_secs",      label = "Transition Secs",          kind = "int",  step = 1,  min = 1,   max = 10 },
+            { key = "cover_follow_crossfade",     label = "Follow Crossfade",         kind = "bool" },
+            { key = "cover_everywhere",           label = "Cover Everywhere (Zoom)",  kind = "bool" },
+            { key = "backdrop_playback_reactive", label = "Playback Reactive",        kind = "bool" },
+            { key = "backdrop_opacity",           label = "Backdrop Opacity (%)",     kind = "int",  step = 5,  min = 0,   max = 100 },
+            { key = "backdrop_darken",            label = "Backdrop Darken (%)",      kind = "int",  step = 5,  min = 0,   max = 100 },
+            { key = "backdrop_warp",              label = "Backdrop Warp",            kind = "int",  step = 10, min = 0,   max = 200 },
+            { key = "backdrop_blur_passes",       label = "Backdrop Blur Passes",     kind = "int",  step = 1,  min = 1,   max = 12 },
+            { key = "backdrop_speed",             label = "Animation Speed",          kind = "int",  step = 25, min = 25,  max = 400 },
+            { key = "backdrop_contrast",          label = "Backdrop Contrast",        kind = "int",  step = 5,  min = 50,  max = 200 },
+            { key = "backdrop_saturation",        label = "Backdrop Saturation",      kind = "int",  step = 5,  min = 50,  max = 200 },
+            { key = "backdrop_dithering",         label = "Backdrop Dithering",       kind = "int",  step = 5,  min = 0,   max = 50 },
+            { key = "backdrop_scale",             label = "Backdrop Scale (%)",       kind = "int",  step = 10, min = 50,  max = 200 },
+        },
+    },
+    {
+        name = "Player Bar & UI",
+        items = {
+            { key = "player_bar_visible",      label = "Floating Player Bar",      kind = "bool" },
+            { key = "floating_player_bar",     label = "Detached Floating Bar",    kind = "bool" },
+            { key = "integrated_seek_bar",     label = "Integrated Seek Bar",      kind = "bool" },
+            { key = "quality_progress_color",  label = "Quality Progress Color",   kind = "bool" },
+            { key = "player_bar_radius",       label = "Bar Corner Radius",        kind = "int",  step = 1,  min = 0,  max = 24 },
+            { key = "player_bar_spacing",      label = "Bar Bottom Spacing",       kind = "int",  step = 2,  min = 0,  max = 40 },
+            { key = "player_bar_blur",         label = "Bar Blur",                 kind = "bool" },
+            { key = "player_bar_blur_amount",  label = "Bar Blur Amount",          kind = "int",  step = 2,  min = 0,  max = 40 },
+            { key = "player_bar_tint_enabled", label = "Bar Tint Enabled",         kind = "bool" },
+            { key = "player_bar_tint",         label = "Bar Tint Strength",        kind = "int",  step = 5,  min = 0,  max = 80 },
+            { key = "hide_ui_enabled",         label = "Auto-Hide Controls",       kind = "bool" },
+            { key = "performance_mode",        label = "Performance Mode",         kind = "bool" },
+        },
+    },
+}
+
+local function save_settings()
+    local cfg_dir = mp.command_native({ "expand-path", "~~/script-opts" })
+    mp.command_native({ name = "subprocess", playback_only = false, args = { "cmd", "/c", "mkdir", cfg_dir } })
+    local path = utils.join_path(cfg_dir, "radiant_lyrics.conf")
+    local f = io.open(path, "wb")
+    if not f then toast("Failed to save settings", 1); return end
+    local keys = {}
+    for k in pairs(opts) do table.insert(keys, k) end
+    table.sort(keys)
+    for _, k in ipairs(keys) do f:write(string.format("%s=%s\n", k, tostring(opts[k]))) end
+    f:close()
+    toast("Saved to radiant_lyrics.conf", 2)
+end
+
+-- ─── Sync Clock ─────────────────────────────────────────────────────────────
+local function get_synced_time()
+    local raw_pos = mp.get_property_number("time-pos")
+    local now_wall = mp.get_time()
+    if sync_wall == 0 then sync_pos = raw_pos or 0; sync_wall = now_wall end
+    local interp = sync_pos
+    if not sync_paused then
+        interp = sync_pos + clamp(now_wall - sync_wall, 0, 0.12) * (sync_speed or 1.0)
+    end
+    return interp - (mp.get_property_number("audio-delay") or 0) + (opts.lyrics_offset_ms / 1000.0)
+end
+
+-- ─── GUI Hitboxes (in 1280x720 virtual coords) ──────────────────────────────
+local MX, MY, MW, MH = 160, 32, 960, 610
+local VISIBLE_ROWS = 11
+local ROW_Y0, ROW_H = MY + 114, 38
+local TAB_Y, TAB_H = MY + 62, 34
+local BAR_H = 60
+local AUD_BTN_X, AUD_BTN_Y, AUD_BTN_W, AUD_BTN_H = 858, 720 - BAR_H + 10, 148, 28
+local LYR_BTN_X, LYR_BTN_Y, LYR_BTN_W, LYR_BTN_H = 1016, 720 - BAR_H + 10, 92, 28
+local GEAR_X, GEAR_Y, GEAR_W, GEAR_H = 1118, 720 - BAR_H + 10, 142, 28
+
+local function adjust_item(item, dir)
+    if not item then return end
+    if item.kind == "bool" then
+        opts[item.key] = not opts[item.key]
+    elseif item.kind == "int" then
+        opts[item.key] = clamp((opts[item.key] or 0) + dir * item.step, item.min, item.max)
+    elseif item.kind == "enum" then
+        local v = (opts[item.key] or 0) + dir
+        if v < item.min then v = item.max elseif v > item.max then v = item.min end
+        opts[item.key] = v
+    elseif item.kind == "str_enum" then
+        local cur_i = 1
+        for i, c in ipairs(item.choices) do if c == opts[item.key] then cur_i = i break end end
+        opts[item.key] = item.choices[((cur_i - 1 + dir) % #item.choices) + 1]
+    end
+    if item.key == "animated_artwork_fps" then restart_art_timer() end
+    update_animated_artwork()
+end
+
+local function is_audio_only()
+    local tracks = mp.get_property_native("track-list") or {}
+    local has_audio = false
+    for _, tr in ipairs(tracks) do
+        if tr.type == "audio" then
+            has_audio = true
+        elseif tr.type == "video" and not tr.albumart then
+            return false
+        end
+    end
+    return has_audio
+end
+
+-- ─── Rendering ──────────────────────────────────────────────────────────────
+local function render_frame()
+    if not is_audio_only() and not menu_open then
+        osd_backdrop:remove()
+        osd_lyrics:remove()
+        osd_bar:remove()
+        return
+    end
+    local W, H = 1280, 720
+    local now = mp.get_property_number("time-pos") or sync_pos or 0
+    local t = get_synced_time()
+    local now_w = mp.get_time()
+
+    -- 1. Dynamic Ambient Backdrop
+    if opts.lyrics_enabled and opts.backdrop_enabled and #lines > 0 then
+        local dark_a = alpha_hex(clamp(opts.backdrop_darken * (opts.backdrop_opacity / 100), 0, 95))
+        local tint_bgr = hex_to_ass_bgr(opts.player_bar_tint_color)
+        local b_ass = string.format(
+            "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&H%s&\\1a&H%s&}m 0 0 l %d 0 l %d %d l 0 %d{\\p0}",
+            tint_bgr, dark_a, W, W, H, H
+        )
+        if opts.backdrop_style == 0 and not opts.performance_mode then
+            local spd = clamp(opts.backdrop_speed / 175.0, 0.2, 3.0)
+            local warp = clamp(opts.backdrop_warp / 100.0, 0, 2.0)
+            local gx1 = 80 + math.floor(45 * warp * math.sin(now_w * 0.45 * spd))
+            local gy1 = 150 + math.floor(35 * warp * math.cos(now_w * 0.35 * spd))
+            local gx2 = 520 + math.floor(55 * warp * math.cos(now_w * 0.30 * spd))
+            local gy2 = 200 + math.floor(40 * warp * math.sin(now_w * 0.40 * spd))
+            local ga1 = alpha_hex(clamp(24 + (opts.backdrop_playback_reactive and not sync_paused and 4 * math.sin(now * 2.1) or 0), 10, 42))
+            local ga2 = alpha_hex(18)
+            b_ass = b_ass .. string.format(
+                "\n{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\blur90\\1c&HFF9966&\\1a&H%s&}%s{\\p0}" ..
+                "\n{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\blur100\\1c&HAA66FF&\\1a&H%s&}%s{\\p0}",
+                ga1, rounded_rect_path(gx1, gy1, 560, 360, 160),
+                ga2, rounded_rect_path(gx2, gy2, 520, 340, 160)
+            )
+        end
+        osd_backdrop.res_x, osd_backdrop.res_y = W, H
+        osd_backdrop.data = b_ass
+        osd_backdrop:update()
+    else
+        osd_backdrop:remove()
+    end
+
+    -- 2. Lyrics Overlay
+    if not opts.lyrics_enabled or #lines == 0 then
+        osd_lyrics:remove()
+    else
+        local idx = 0
+        for i, item in ipairs(lines) do if item.time <= t then idx = i else break end end
+        if idx ~= active_idx then active_idx = idx; last_line_change = now_w end
+
+        local scale_pct = clamp(opts.lyrics_font_size, 50, 200) / 100.0
+        local base_fs = math.floor(42 * scale_pct + 0.5)
+        local is_radiant = (opts.lyrics_style == 2)
+        local align = is_radiant and 4 or 5
+        local x_pos = is_radiant and 110 or (W / 2)
+        local center_y = H * 0.46
+        local line_gap = math.floor(66 * scale_pct + 0.5)
+        local ass_lines = {}
+
+        local cur, nxt = lines[active_idx], lines[active_idx + 1]
+        if opts.show_instrumental_dots and cur and nxt and (nxt.time - cur.time) > 3.2 and (t - cur.time) > 1.2 and cur.text == "" then
+            local prog = clamp((t - cur.time) / (nxt.time - cur.time), 0, 1)
+            table.insert(ass_lines, string.format(
+                "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b1\\bord0\\shad0\\1c&HFFFFFF&}• {\\alpha&H%s&}• {\\alpha&H%s&}•",
+                align, x_pos, center_y, opts.font_name, base_fs, prog > 0.45 and "00" or "99", prog > 0.75 and "00" or "99"
+            ))
+        else
+            for i = math.max(1, active_idx - 3), math.min(#lines, active_idx + 4) do
+                local item = lines[i]
+                if item.text ~= "" then
+                    local dist = i - active_idx
+                    local y = center_y + dist * line_gap
+                    local is_active = (dist == 0)
+                    local lift = (is_active and opts.rising_words) and -math.floor(4 * clamp((now_w - last_line_change) / 0.25, 0, 1)) or 0
+                    local alpha, blur, fs = "00", 0, base_fs
+                    if not is_active then
+                        local ad = math.abs(dist)
+                        alpha = alpha_hex(opts.context_aware_lyrics and math.max(18, 65 - ad * 16) or 45)
+                        if opts.blur_inactive and not opts.performance_mode then blur = math.min(5, ad * 1.4) end
+                        fs = math.floor(base_fs * (is_radiant and 0.84 or 0.88))
+                    else
+                        fs = math.floor(base_fs * (is_radiant and 1.12 or 1.05))
+                        if opts.lyrics_glow_enabled and not opts.performance_mode then blur = math.max(1, opts.text_glow / 18) end
+                    end
+
+                    if is_active and opts.bubbled_lyrics then
+                        local bw = math.min(W - 180, math.max(260, #item.text * fs * 0.56 + 44))
+                        local bh = fs + 22
+                        local bx = is_radiant and (x_pos - 18) or (x_pos - bw / 2)
+                        table.insert(ass_lines, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&HFFFFFF&\\1a&HD8&}%s{\\p0}", rounded_rect_path(bx, y + lift - bh / 2, bw, bh, 14)))
+                    end
+                    if is_active and opts.lyrics_glow_enabled and opts.text_glow > 0 and not opts.performance_mode then
+                        table.insert(ass_lines, string.format(
+                            "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b1\\bord0\\shad0\\blur%.1f\\1c&HFFFFFF&\\1a&H%s&}%s",
+                            align, x_pos, y + lift, opts.font_name, fs, blur + 4, alpha_hex(clamp(opts.text_glow, 10, 75)), ass_escape(item.text)
+                        ))
+                    end
+                    local rendered_text = ass_escape(item.text)
+                    if is_active and item.words and #item.words > 0 then
+                        local parts = {}
+                        for _, w in ipairs(item.words) do
+                            local sung = (t >= w.time)
+                            table.insert(parts, string.format("{\\1c%s\\1a%s}%s", sung and "&HFFFFFF&" or "&HBBBBBB&", sung and "&H00&" or "&H55&", ass_escape(w.text)))
+                        end
+                        rendered_text = table.concat(parts)
+                    end
+                    table.insert(ass_lines, string.format(
+                        "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b%d\\bord0\\shad1\\blur%.1f\\1c&HFFFFFF&\\1a&H%s&}%s",
+                        align, x_pos, y + lift, opts.font_name, fs, is_active and 1 or 0, is_active and 0 or blur, alpha, rendered_text
+                    ))
+                    if is_active and opts.translate_lyrics and item.trans then
+                        table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", align, x_pos, y + lift + math.floor(fs * 0.72), opts.font_name, math.floor(fs * 0.56), ass_escape(item.trans)))
+                    elseif is_active and opts.romanize_lyrics and item.roma then
+                        table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", align, x_pos, y + lift + math.floor(fs * 0.72), opts.font_name, math.floor(fs * 0.56), ass_escape(item.roma)))
+                    end
+                end
+            end
+        end
+        osd_lyrics.res_x, osd_lyrics.res_y = W, H
+        osd_lyrics.data = table.concat(ass_lines, "\n")
+        osd_lyrics:update()
+    end
+
+    -- 3. Docked Bottom Bar (all buttons integrated, nothing floating)
+    local bar_parts = {}
+    if opts.player_bar_visible or opts.integrated_seek_bar or menu_open then
+        local bw = W
+        local bx = 0
+        local bh, by = BAR_H, H - BAR_H
+        local bar_a = alpha_hex(opts.player_bar_tint_enabled and clamp(78 + opts.player_bar_tint, 50, 96) or 85)
+        local dur = mp.get_property_number("duration") or 1
+        local pct = clamp(now / math.max(1, dur), 0, 1)
+        local prog_col = "FFFFFF"
+        if opts.quality_progress_color then
+            if track_quality:find("FLAC") then prog_col = "66D9FF"
+            elseif track_quality:find("AV3A") or track_quality:find("EAC3") or track_quality:find("AC4") then prog_col = "FFAA55" end
+        end
+        local info_txt = track_title ~= "" and (track_title .. (track_artist ~= "" and (" — " .. track_artist) or "")) or "Playing"
+        table.insert(bar_parts, string.format(
+            "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&H%s&\\1a&H%s&}m 0 %d l %d %d l %d %d l 0 %d{\\p0}\n" ..
+            "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&H444455&\\1a&H40&}m 18 %d l %d %d l %d %d l 18 %d{\\p0}\n" ..
+            "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&H%s&\\1a&H00&}m 18 %d l %.1f %d l %.1f %d l 18 %d{\\p0}\n" ..
+            "{\\an4\\pos(20,%d)\\fn%s\\fs19\\b1\\bord0\\1c&HFFFFFF&}%s\n" ..
+            "{\\an6\\pos(844,%d)\\fn%s\\fs15\\bord0\\1c&HBBBBCC&}%s\n" ..
+            "{\\an7\\pos(0,0)\\p1\\bord0\\1c&H%s&\\1a&H25&}%s{\\p0}\n" ..
+            "{\\an5\\pos(%.0f,%.0f)\\fn%s\\fs14\\b1\\bord0\\1c&HFFFFFF&}🔊 Audio Out\n" ..
+            "{\\an7\\pos(0,0)\\p1\\bord0\\1c&H%s&\\1a&H25&}%s{\\p0}\n" ..
+            "{\\an5\\pos(%.0f,%.0f)\\fn%s\\fs14\\b1\\bord0\\1c&HFFFFFF&}Lyrics %s\n" ..
+            "{\\an7\\pos(0,0)\\p1\\bord0\\1c&H%s&\\1a&H25&}%s{\\p0}\n" ..
+            "{\\an5\\pos(%.0f,%.0f)\\fn%s\\fs14\\b1\\bord0\\1c&HFFFFFF&}⚙ Settings",
+            hex_to_ass_bgr(opts.player_bar_tint_color), bar_a, by, W, by, W, H, H,
+            H - 14, W - 18, H - 14, W - 18, H - 9, H - 9,
+            prog_col, H - 14, 18 + math.max(4, (W - 36) * pct), H - 14, 18 + math.max(4, (W - 36) * pct), H - 9, H - 9,
+            by + 24, opts.font_name, ass_escape(info_txt),
+            by + 24, opts.font_name, ass_escape(track_quality),
+            audio_menu_open and "3A5F8A" or "252536", rounded_rect_path(AUD_BTN_X, AUD_BTN_Y, AUD_BTN_W, AUD_BTN_H, 6),
+            AUD_BTN_X + AUD_BTN_W / 2, AUD_BTN_Y + AUD_BTN_H / 2, opts.font_name,
+            opts.lyrics_enabled and "2A6F4E" or "333344", rounded_rect_path(LYR_BTN_X, LYR_BTN_Y, LYR_BTN_W, LYR_BTN_H, 6),
+            LYR_BTN_X + LYR_BTN_W / 2, LYR_BTN_Y + LYR_BTN_H / 2, opts.font_name, opts.lyrics_enabled and "ON" or "OFF",
+            menu_open and "3A5F8A" or "252536", rounded_rect_path(GEAR_X, GEAR_Y, GEAR_W, GEAR_H, 6),
+            GEAR_X + GEAR_W / 2, GEAR_Y + GEAR_H / 2, opts.font_name
+        ))
+    end
+    if #bar_parts > 0 then
+        osd_bar.res_x, osd_bar.res_y = W, H
+        osd_bar.data = table.concat(bar_parts, "\n")
+        osd_bar:update()
+    else
+        osd_bar:remove()
+    end
+
+    -- 4. Tabbed, Clickable Settings Menu OR Audio Output Selection Menu
+    if audio_menu_open then
+        local ax, ay, aw, ah = 310, 110, 660, 520
+        local cur_dev = mp.get_property("audio-device") or "auto"
+        local max_rows = 10
+        if audio_menu_idx > #audio_devices then audio_menu_idx = math.max(1, #audio_devices) end
+        if audio_menu_idx - 1 < audio_menu_scroll then audio_menu_scroll = math.max(0, audio_menu_idx - 1) end
+        if audio_menu_idx - audio_menu_scroll > max_rows then audio_menu_scroll = audio_menu_idx - max_rows end
+        local a_ass = {
+            string.format("{\\an7\\pos(0,0)\\p1\\bord1\\1c&H12121A&\\1a&H10&\\3c&H383850&}%s{\\p0}", rounded_rect_path(ax, ay, aw, ah, 16)),
+            string.format("{\\an7\\pos(%d,%d)\\fn%s\\fs23\\b1\\bord0\\1c&HFFFFFF&}🔊 Audio Output Device", ax + 24, ay + 18, opts.font_name),
+            string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H332228&\\1a&H20&}%s{\\p0}", rounded_rect_path(ax + aw - 52, ay + 16, 32, 28, 8)),
+            string.format("{\\an5\\pos(%d,%d)\\fn%s\\fs16\\b1\\bord0\\1c&HFF8899&}✕", ax + aw - 36, ay + 30, opts.font_name),
+            string.format("{\\an7\\pos(%d,%d)\\fn%s\\fs14\\bord0\\1c&H99AABB&}Active: %s", ax + 24, ay + 50, opts.font_name, ass_escape(cur_dev)),
+        }
+        for row = 1, max_rows do
+            local i = audio_menu_scroll + row
+            local dev = audio_devices[i]
+            if not dev then break end
+            local ry = ay + 80 + (row - 1) * 38
+            local sel = (i == audio_menu_idx)
+            local active = (dev.name == cur_dev)
+            if sel or active then
+                table.insert(a_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H%s&\\1a&H%s&}%s{\\p0}", active and "2A6F4E" or "FFFFFF", active and "40" or "E0", rounded_rect_path(ax + 18, ry, aw - 36, 34, 8)))
+            end
+            local label = (dev.description and dev.description ~= "") and dev.description or dev.name
+            if #label > 54 then label = label:sub(1, 51) .. "..." end
+            table.insert(a_ass, string.format("{\\an4\\pos(%d,%d)\\fn%s\\fs16\\b%d\\bord0\\1c&H%s&}%s%s", ax + 30, ry + 17, opts.font_name, (active or sel) and 1 or 0, active and "88FFBB" or "EEEEF4", active and "✓ " or "", ass_escape(label)))
+        end
+        table.insert(a_ass, string.format("{\\an5\\pos(%d,%d)\\fn%s\\fs13\\bord0\\1c&H888899&}Click a device or ↑↓ + Enter to switch immediately  |  Esc to close", ax + aw / 2, ay + ah - 22, opts.font_name))
+        osd_menu.res_x, osd_menu.res_y = W, H
+        osd_menu.data = table.concat(a_ass, "\n")
+        osd_menu:update()
+    elseif not menu_open then
+        osd_menu:remove()
+    else
+        local tab = TABS[menu_tab]
+        local items = tab.items
+        if menu_idx > #items then menu_idx = #items end
+        if menu_idx - 1 < menu_scroll then menu_scroll = menu_idx - 1 end
+        if menu_idx - menu_scroll > VISIBLE_ROWS then menu_scroll = menu_idx - VISIBLE_ROWS end
+
+        local m_ass = {
+            string.format("{\\an7\\pos(0,0)\\p1\\bord1\\1c&H12121A&\\1a&H12&\\3c&H383850&}%s{\\p0}", rounded_rect_path(MX, MY, MW, MH, 16)),
+            string.format("{\\an7\\pos(%d,%d)\\fn%s\\fs25\\b1\\bord0\\1c&HFFFFFF&}Radiant Lyrics Settings", MX + 28, MY + 18, opts.font_name),
+            -- Close button [X]
+            string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H332228&\\1a&H20&}%s{\\p0}", rounded_rect_path(MX + MW - 54, MY + 16, 34, 30, 8)),
+            string.format("{\\an5\\pos(%d,%d)\\fn%s\\fs18\\b1\\bord0\\1c&HFF8899&}✕", MX + MW - 37, MY + 31, opts.font_name),
+        }
+
+        -- Tabs
+        local tab_w = (MW - 56 - (#TABS - 1) * 10) / #TABS
+        for ti, tb in ipairs(TABS) do
+            local tx = MX + 28 + (ti - 1) * (tab_w + 10)
+            local active_t = (ti == menu_tab)
+            table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H%s&\\1a&H%s&}%s{\\p0}", active_t and "66D9FF" or "252535", active_t and "B8" or "40", rounded_rect_path(tx, TAB_Y, tab_w, TAB_H, 8)))
+            table.insert(m_ass, string.format("{\\an5\\pos(%.0f,%.0f)\\fn%s\\fs17\\b%d\\bord0\\1c&H%s&}%s", tx + tab_w / 2, TAB_Y + TAB_H / 2, opts.font_name, active_t and 1 or 0, active_t and "FFFFFF" or "BBBBCC", ass_escape(tb.name)))
+        end
+
+        -- Rows
+        for row = 1, VISIBLE_ROWS do
+            local i = menu_scroll + row
+            local item = items[i]
+            if not item then break end
+            local ry = ROW_Y0 + (row - 1) * ROW_H
+            local sel = (i == menu_idx)
+            if sel then
+                table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&HFFFFFF&\\1a&HE0&}%s{\\p0}", rounded_rect_path(MX + 22, ry, MW - 44, ROW_H - 4, 8)))
+            end
+            table.insert(m_ass, string.format("{\\an4\\pos(%d,%d)\\fn%s\\fs18\\b%d\\bord0\\1c&H%s&}%s", MX + 36, ry + (ROW_H - 4) / 2, opts.font_name, sel and 1 or 0, sel and "FFFFFF" or "CCCCDD", ass_escape(item.label)))
+            local val = opts[item.key]
+            local val_str = item.kind == "bool" and (val and "ON" or "OFF") or (item.kind == "enum" and (item.choices[val] or tostring(val)) or tostring(val))
+            local pill_x, pill_w = MX + MW - 220, 184
+            local pill_col = (item.kind == "bool" and val) and "2A6F4E" or "262638"
+            table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H%s&\\1a&H30&}%s{\\p0}", pill_col, rounded_rect_path(pill_x, ry + 4, pill_w, ROW_H - 12, 7)))
+            table.insert(m_ass, string.format("{\\an5\\pos(%d,%d)\\fn%s\\fs16\\b1\\bord0\\1c&H%s&}%s", pill_x + pill_w / 2, ry + (ROW_H - 4) / 2, opts.font_name, sel and "66D9FF" or "EEEEEE", ass_escape(val_str)))
+        end
+
+        -- Footer buttons: Save / Reset / Scroll info
+        local fy = MY + MH - 54
+        table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H2A6F4E&\\1a&H20&}%s{\\p0}", rounded_rect_path(MX + 28, fy, 130, 34, 8)))
+        table.insert(m_ass, string.format("{\\an5\\pos(%d,%d)\\fn%s\\fs17\\b1\\bord0\\1c&HFFFFFF&}Save (S)", MX + 93, fy + 17, opts.font_name))
+        table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H6A3232&\\1a&H20&}%s{\\p0}", rounded_rect_path(MX + 172, fy, 130, 34, 8)))
+        table.insert(m_ass, string.format("{\\an5\\pos(%d,%d)\\fn%s\\fs17\\b1\\bord0\\1c&HFFFFFF&}Reset (R)", MX + 237, fy + 17, opts.font_name))
+        table.insert(m_ass, string.format("{\\an6\\pos(%d,%d)\\fn%s\\fs14\\bord0\\1c&H9999AA&}Item %d/%d  |  Click or ↑↓←→ / Tab / Esc", MX + MW - 28, fy + 17, opts.font_name, menu_idx, #items))
+
+        osd_menu.res_x, osd_menu.res_y = W, H
+        osd_menu.data = table.concat(m_ass, "\n")
+        osd_menu:update()
+    end
+end
+
+-- ─── Mouse + Keyboard Menu Controls ─────────────────────────────────────────
+local function screen_to_osd(mx, my)
+    local ww, wh = mp.get_osd_size()
+    if not ww or ww <= 0 or not wh or wh <= 0 then return mx, my end
+    return mx * (1280 / ww), my * (720 / wh)
+end
+
+local toggle_menu
+local toggle_audio_menu
+
+local function select_audio_device(dev)
+    if not dev or not dev.name then return end
+    mp.set_property("audio-device", dev.name)
+    toast("Audio Out: " .. (dev.description or dev.name), 2)
+    render_frame()
+end
+
+local function on_mouse_click()
+    local pos = mp.get_property_native("mouse-pos")
+    if not pos then return end
+    local x, y = screen_to_osd(pos.x, pos.y)
+
+    -- Bottom bar buttons & seekbar (always active)
+    if x >= AUD_BTN_X and x <= AUD_BTN_X + AUD_BTN_W and y >= AUD_BTN_Y and y <= AUD_BTN_Y + AUD_BTN_H then
+        toggle_audio_menu(); return
+    end
+    if x >= GEAR_X and x <= GEAR_X + GEAR_W and y >= GEAR_Y and y <= GEAR_Y + GEAR_H then
+        toggle_menu(); return
+    end
+    if x >= LYR_BTN_X and x <= LYR_BTN_X + LYR_BTN_W and y >= LYR_BTN_Y and y <= LYR_BTN_Y + LYR_BTN_H then
+        opts.lyrics_enabled = not opts.lyrics_enabled
+        toast("Lyrics " .. (opts.lyrics_enabled and "ON" or "OFF"), 2)
+        render_frame(); return
+    end
+    if y >= 720 - 20 and x >= 18 and x <= 1280 - 18 then
+        local dur = mp.get_property_number("duration")
+        if dur and dur > 0 then
+            mp.set_property_number("time-pos", clamp((x - 18) / (1280 - 36), 0, 1) * dur)
+        end
+        return
+    end
+    if audio_menu_open then
+        local ax, ay, aw, ah = 310, 110, 660, 520
+        if x >= ax + aw - 52 and x <= ax + aw - 20 and y >= ay + 16 and y <= ay + 44 then
+            toggle_audio_menu(); return
+        end
+        for row = 1, 10 do
+            local ry = ay + 80 + (row - 1) * 38
+            if y >= ry and y <= ry + 34 and x >= ax + 18 and x <= ax + aw - 18 then
+                local dev = audio_devices[audio_menu_scroll + row]
+                if dev then select_audio_device(dev) end
+                return
+            end
+        end
+        return
+    end
+    if not menu_open then return end
+
+    -- Close [X]
+    if x >= MX + MW - 54 and x <= MX + MW - 20 and y >= MY + 16 and y <= MY + 46 then
+        toggle_menu(); return
+    end
+    -- Save / Reset
+    local fy = MY + MH - 54
+    if y >= fy and y <= fy + 34 then
+        if x >= MX + 28 and x <= MX + 158 then save_settings(); return end
+        if x >= MX + 172 and x <= MX + 302 then
+            for k, v in pairs(DEFAULTS) do opts[k] = v end
+            restart_art_timer(); update_animated_artwork()
+            toast("Settings reset", 2); render_frame(); return
+        end
+    end
+    -- Tabs
+    if y >= TAB_Y and y <= TAB_Y + TAB_H then
+        local tab_w = (MW - 56 - (#TABS - 1) * 10) / #TABS
+        for ti = 1, #TABS do
+            local tx = MX + 28 + (ti - 1) * (tab_w + 10)
+            if x >= tx and x <= tx + tab_w then
+                menu_tab = ti; menu_idx = 1; menu_scroll = 0; render_frame(); return
+            end
+        end
+    end
+    -- Rows (left half = decrement for numbers, right half = increment/toggle)
+    for row = 1, VISIBLE_ROWS do
+        local ry = ROW_Y0 + (row - 1) * ROW_H
+        if y >= ry and y <= ry + ROW_H and x >= MX + 22 and x <= MX + MW - 22 then
+            local i = menu_scroll + row
+            local item = TABS[menu_tab].items[i]
+            if item then
+                menu_idx = i
+                local pill_mid = MX + MW - 128
+                local dir = (item.kind == "int" and x < pill_mid) and -1 or 1
+                adjust_item(item, dir)
+                render_frame()
+            end
+            return
+        end
+    end
+end
+
+toggle_audio_menu = function()
+    if menu_open then toggle_menu() end
+    audio_menu_open = not audio_menu_open
+    if audio_menu_open then
+        audio_devices = mp.get_property_native("audio-device-list") or {}
+        local cur = mp.get_property("audio-device") or "auto"
+        audio_menu_idx = 1
+        for i, d in ipairs(audio_devices) do if d.name == cur then audio_menu_idx = i break end end
+        audio_menu_scroll = 0
+        mp.add_forced_key_binding("UP", "rl-aup", function() audio_menu_idx = math.max(1, audio_menu_idx - 1); render_frame() end, { repeatable = true })
+        mp.add_forced_key_binding("DOWN", "rl-adown", function() audio_menu_idx = math.min(#audio_devices, audio_menu_idx + 1); render_frame() end, { repeatable = true })
+        mp.add_forced_key_binding("ENTER", "rl-aenter", function() select_audio_device(audio_devices[audio_menu_idx]) end)
+        mp.add_forced_key_binding("ESC", "rl-aesc", toggle_audio_menu)
+        mp.add_forced_key_binding("WHEEL_UP", "rl-awup", function() audio_menu_idx = math.max(1, audio_menu_idx - 1); render_frame() end)
+        mp.add_forced_key_binding("WHEEL_DOWN", "rl-awdown", function() audio_menu_idx = math.min(#audio_devices, audio_menu_idx + 1); render_frame() end)
+    else
+        for _, name in ipairs({ "rl-aup", "rl-adown", "rl-aenter", "rl-aesc", "rl-awup", "rl-awdown" }) do
+            mp.remove_key_binding(name)
+        end
+    end
+    render_frame()
+end
+
+toggle_menu = function()
+    if audio_menu_open then toggle_audio_menu() end
+    menu_open = not menu_open
+    if menu_open then
+        mp.add_forced_key_binding("UP", "rl-up", function() menu_idx = ((menu_idx - 2) % #TABS[menu_tab].items) + 1; render_frame() end, { repeatable = true })
+        mp.add_forced_key_binding("DOWN", "rl-down", function() menu_idx = (menu_idx % #TABS[menu_tab].items) + 1; render_frame() end, { repeatable = true })
+        mp.add_forced_key_binding("LEFT", "rl-left", function() adjust_item(TABS[menu_tab].items[menu_idx], -1); render_frame() end, { repeatable = true })
+        mp.add_forced_key_binding("RIGHT", "rl-right", function() adjust_item(TABS[menu_tab].items[menu_idx], 1); render_frame() end, { repeatable = true })
+        mp.add_forced_key_binding("TAB", "rl-tab", function() menu_tab = (menu_tab % #TABS) + 1; menu_idx = 1; menu_scroll = 0; render_frame() end)
+        mp.add_forced_key_binding("ENTER", "rl-enter", function() adjust_item(TABS[menu_tab].items[menu_idx], 1); render_frame() end)
+        mp.add_forced_key_binding("s", "rl-save", save_settings)
+        mp.add_forced_key_binding("r", "rl-reset", function() for k, v in pairs(DEFAULTS) do opts[k] = v end; restart_art_timer(); update_animated_artwork(); toast("Settings reset", 2); render_frame() end)
+        mp.add_forced_key_binding("ESC", "rl-esc", toggle_menu)
+        mp.add_forced_key_binding("WHEEL_UP", "rl-wup", function() menu_idx = math.max(1, menu_idx - 1); render_frame() end)
+        mp.add_forced_key_binding("WHEEL_DOWN", "rl-wdown", function() menu_idx = math.min(#TABS[menu_tab].items, menu_idx + 1); render_frame() end)
+    else
+        for _, name in ipairs({ "rl-up", "rl-down", "rl-left", "rl-right", "rl-tab", "rl-enter", "rl-save", "rl-reset", "rl-esc", "rl-wup", "rl-wdown" }) do
+            mp.remove_key_binding(name)
+        end
+    end
+    render_frame()
+end
+
+mp.add_key_binding("MBTN_LEFT", "rl-mouse-click", on_mouse_click)
+mp.add_key_binding("l", "rl-toggle-lyrics", function() opts.lyrics_enabled = not opts.lyrics_enabled; toast("Lyrics " .. (opts.lyrics_enabled and "ON" or "OFF"), 2); render_frame() end)
+mp.add_key_binding("Alt+l", "rl-toggle-menu", toggle_menu)
+mp.add_key_binding(nil, "toggle-menu", toggle_menu)
+mp.add_key_binding(nil, "toggle-lyrics", function()
+    opts.lyrics_enabled = not opts.lyrics_enabled
+    toast("Lyrics " .. (opts.lyrics_enabled and "ON" or "OFF"), 2)
+    render_frame()
+end)
+mp.add_key_binding("Alt+a", "rl-toggle-audio-menu", toggle_audio_menu)
+mp.register_script_message("radiant-settings", toggle_menu)
+mp.register_script_message("audio-devices", toggle_audio_menu)
+mp.add_key_binding("[", "rl-offset-minus", function() opts.lyrics_offset_ms = clamp(opts.lyrics_offset_ms - 25, -5000, 5000); toast("Offset: " .. opts.lyrics_offset_ms .. " ms", 2); render_frame() end, { repeatable = true })
+mp.add_key_binding("]", "rl-offset-plus", function() opts.lyrics_offset_ms = clamp(opts.lyrics_offset_ms + 25, -5000, 5000); toast("Offset: " .. opts.lyrics_offset_ms .. " ms", 2); render_frame() end, { repeatable = true })
+
+mp.observe_property("mouse-pos", "native", function() last_mouse_wall = mp.get_time() end)
+mp.observe_property("time-pos", "number", function(_, val) if val ~= nil then sync_pos = val; sync_wall = mp.get_time() end end)
+mp.observe_property("pause", "bool", function(_, val) sync_paused = (val == true); sync_wall = mp.get_time() end)
+mp.observe_property("speed", "number", function(_, val) sync_speed = val or 1.0; sync_wall = mp.get_time() end)
+mp.register_event("seek", function() local val = mp.get_property_number("time-pos"); if val ~= nil then sync_pos = val; sync_wall = mp.get_time() end; render_frame() end)
+
+mp.register_event("file-loaded", function()
+    track_loaded_wall = mp.get_time()
+    sync_pos = mp.get_property_number("time-pos") or 0
+    sync_wall = track_loaded_wall
+    sync_paused = mp.get_property_bool("pause") or false
+    sync_speed = mp.get_property_number("speed") or 1.0
+    load_lyrics_for_current_track()
+    if render_timer then render_timer:kill() end
+    render_timer = mp.add_periodic_timer(opts.performance_mode and 0.06 or 0.016, render_frame)
+    restart_art_timer()
+    update_animated_artwork()
+    render_frame()
+end)
+
+mp.register_event("end-file", function()
+    if render_timer then render_timer:kill(); render_timer = nil end
+    if art_timer then art_timer:kill(); art_timer = nil end
+    osd_backdrop:remove()
+    osd_lyrics:remove()
+    osd_bar:remove()
+    osd_menu:remove()
+end)
