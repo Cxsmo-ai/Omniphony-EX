@@ -2,7 +2,7 @@
 
 # Omniphony EX
 
-**Full Spatial `mpv` Source, `AVS3-P3 / Audio Vivid (AV3A)` Native Bridge, `Dolby AC-4` Adapter & Windows Runtime for Omniphony Studio**
+**Full Spatial `mpv` Source, `AVS3-P3 / Audio Vivid (AV3A)` Native Bridge, `Dolby AC-4` Adapter, `Auro-3D` / `DTS:X` / `Dolby Atmos` / `IAMF` Support & Windows Runtime for Omniphony Studio**
 
 </div>
 
@@ -10,22 +10,25 @@
 
 ## Overview
 
-**Omniphony EX** combines the patched `mpv` spatial audio player (`--ad=orender`), the native Rust **AVS3-P3 / Audio Vivid (`av3a_bridge` + `avs3a-rust`)** decoder, the **OxideAV Dolby AC-4** adapter (`omnifusion_ac4_adapter.dll`), and the ready-to-run **Windows x64 `mpv` + `orender.dll`** spatial runtime for **Omniphony Studio**.
+**Omniphony EX** combines the patched `mpv` spatial audio player (`--ad=orender`), the native Rust **AVS3-P3 / Audio Vivid (`av3a_bridge` + `avs3a-rust`)** decoder, the **OxideAV Dolby AC-4** adapter (`omnifusion_ac4_adapter.dll`), and the ready-to-run **Windows x64 `mpv` + `orender.dll`** spatial runtime for **Omniphony Studio** (with SOFA HRTF binaural headphones, custom speaker layouts, and head tracking).
 
 ![Omniphony Studio streaming Audio Vivid via Omniphony EX](assets/omniphony_studio_av3a.png)
 
-### Key Capabilities
+---
 
-- **Audio Vivid (`AV3A` / `AVS3-P3`) Native Decoding (`av3a_bridge` + `avs3a-rust`)**
-  - Channel-based layouts: `1.0`, `2.0`, `4.0`, `5.1`, `7.1`, `5.1.2`, `5.1.4`, `7.1.2`, `7.1.4` (plus `10.2` / `22.2` channel-label mapping).
-  - Dynamic objects & hybrid beds (`ChannelBed + Objects`): Cartesian VBAP coordinates, object extent/size, gain automation, mute, jump/ramp, object names, and static bed speaker poses/gains.
-  - Ambisonics (`HOA1`, `HOA2`, `HOA3`): ACN/SN3D decoding projected onto the 11-speaker `7.1.4` bed for seamless **Omniphony Studio** SOFA HRTF binaural & speaker rendering.
-  - **GY/T 363—2023** dialogue `channel_tags` with BCP-47 language codes (`zh`, `en`, `fr`, `es`, `pt`, `de`), dialogue loudness (`dialogue_level`), and presentation/complementary-object-group selection (`--ad-orender` `presentation`).
-- **Dolby AC-4 & AC-4 IMS Direct Playback (`omnifusion_ac4_adapter.dll` v0.1.71)**
-  - Direct in-process decoding to `orender.dll` and WASAPI without intermediate WAV conversion.
-  - Co-loads cleanly alongside `av3a_bridge.dll` and Harletty bridges (`dolby`, `dts`, `auro`, `iamf`, `ac4`, `av3a`).
-- **Full Patched `mpv` Source (`mpv-source/`) & Ready Windows Runtime (`runtime/mpv/`)**
-  - Includes `mpv.exe`, `mpv.com`, `orender.dll` (`ABI 0.15 / 0.7.0`), `av3a_bridge.dll`, and FFmpeg DLLs.
+## Supported Spatial & Immersive Audio Formats
+
+All bridges implement **`bridge_api 0.7.0`**, co-load cleanly in `orender.dll`, and render directly to WASAPI or **Omniphony Studio** without intermediate WAV conversion.
+
+| Format Family | Codecs & Layouts Supported | Bridge / Decoder |
+| --- | --- | --- |
+| **Audio Vivid (`AV3A` / `AVS3-P3`)** | Neural full-rate (`1.0`, `2.0`, `4.0`, `5.1`, `7.1`, `5.1.2`, `5.1.4`, `7.1.2`, `7.1.4`), `10.2`/`22.2` channel labels, Dynamic Objects & Hybrid Beds (`ChannelBed + Objects`), `HOA1`/`HOA2`/`HOA3` (projected to 7.1.4 bed), GY/T 363 dialogue `channel_tags` + BCP-47 (`zh`, `en`, `fr`, `es`, `pt`, `de`), presentation/complementary-group selection, and T/AI 109.3-2023 §9.22 VR `AudioEffect()` (Gain, 11-band EQ, DRC) | `av3a_bridge.dll` (`avs3a-rust`, included) |
+| **Dolby AC-4** | `AC-4` 5.1 / 5.1.4 / 7.1.4, `AC-4 IMS` (Immersive Stereo), `AC-4 A-JOC`, `AC-4 Objects`, direct in-process WASAPI output (no WAV conversion) | `omnifusion_ac4_adapter.dll` (`v0.1.71`, included) |
+| **Dolby TrueHD / E-AC-3 / AC-3** | `Dolby TrueHD + Dolby Atmos` (up to 7.1.4 + dynamic objects), `Dolby Digital Plus (E-AC-3 JOC)`, `Dolby Digital (AC-3)` | `harletty_dolby_bridge.dll` (`bridge_api 0.7.0`) + `orender.dll` |
+| **Auro-3D** | `Auro-3D` (`9.1`, `10.1`, `11.1`, `13.1` height layers over `DTS-HD MA` or unfolded PCM carrier with `auro` sphere placement poses) | `harletty_dts_bridge.dll` / `orender.dll` (`bridge_api 0.7.0`) |
+| **DTS / DTS-HD / DTS:X** | `DTS`, `DTS-HD High Resolution`, `DTS-HD Master Audio`, `DTS:X` spatial objects & beds | `harletty_dts_bridge.dll` (`bridge_api 0.7.0`) + `orender.dll` |
+| **IAMF** | Immersive Audio Model and Formats (`Opus`, `AAC`, `FLAC`, `LPCM` audio elements + scene/HOA/mix presentations) | `harletty_iamf_bridge.dll` (`bridge_api 0.7.0`) + `orender.dll` |
+| **Standard Lossless & PCM** | `FLAC` (up to 24-bit/192 kHz), `LPCM`, `WAV`, `ALAC`, `Opus`, `AAC`, `Vorbis` | Built-in `mpv` / `FFmpeg` + `orender.dll` |
 
 ---
 
@@ -33,7 +36,7 @@
 
 | Path | Contents |
 | --- | --- |
-| `mpv-source/` | Full patched `mpv` source tree (`ad_orender` + `av3a`/`avs3a` codec registration) |
+| `mpv-source/` | Full patched `mpv` source tree (`ad_orender` + `av3a`/`avs3a`/`ac4`/`truehd`/`eac3`/`ac3`/`dts`/`iamf` codec registration) |
 | `av3a_bridge/` | Native Rust `bridge_api 0.7.0` plugin for Audio Vivid (`AV3A` / `AVS3-P3`) |
 | `avs3a-rust/` | Native Rust `AVS3-P3` bitstream parser & neural/HOA decoder |
 | `bridge_api/` | Vendored `bridge_api 0.7.0` crate so the repo builds self-contained |
@@ -44,7 +47,7 @@
 
 ## Quick Start (Windows x64)
 
-Play an Audio Vivid (`.av3a` / `.mp4`) or Dolby AC-4 stream directly through `orender.dll` into WASAPI / Omniphony Studio:
+Play an Audio Vivid (`.av3a` / `.mp4`), Dolby Atmos (`TrueHD` / `E-AC-3 JOC` / `AC-4`), `DTS:X`, `Auro-3D`, or `IAMF` stream directly through `orender.dll` into WASAPI / **Omniphony Studio**:
 
 ```powershell
 .\runtime\mpv\mpv.com --no-config --ao=wasapi `
