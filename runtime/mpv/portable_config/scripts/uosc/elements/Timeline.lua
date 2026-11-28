@@ -503,34 +503,55 @@ local function format_resolution_label(w, h)
 	return ''
 end
 
-local function read_audio_layout_text()
-	local hr_channels = mp.get_property('audio-params/hr-channels', ''):lower()
-	if hr_channels ~= '' then
-		if hr_channels:find('7%.1') then
-			return '7.1'
-		elseif hr_channels:find('5%.1') then
-			return '5.1'
-		elseif hr_channels:find('stereo') or hr_channels:find('2ch') then
-			return '2.0'
-		elseif hr_channels:find('mono') or hr_channels:find('1ch') then
-			return '1.0'
+local function format_channel_layout(hr_channels, channels)
+	local hr = tostring(hr_channels or ''):lower()
+	if hr ~= '' then
+		if hr:find('9%.1%.6') then return '9.1.6'
+		elseif hr:find('7%.1%.4') then return '7.1.4'
+		elseif hr:find('7%.1%.2') then return '7.1.2'
+		elseif hr:find('5%.1%.4') then return '5.1.4'
+		elseif hr:find('5%.1%.2') then return '5.1.2'
+		elseif hr:find('7%.1') then return '7.1'
+		elseif hr:find('5%.1') then return '5.1'
+		elseif hr:find('stereo') or hr:find('2ch') then return '2.0'
+		elseif hr:find('mono') or hr:find('1ch') then return '1.0'
 		end
 	end
 
-	local channels = mp.get_property_number('audio-params/channel-count', 0)
-	if channels <= 0 then channels = mp.get_property_number('audio-channels', 0) end
-	if channels == 8 then
-		return '7.1'
-	elseif channels == 6 then
-		return '5.1'
-	elseif channels == 2 then
-		return '2.0'
-	elseif channels == 1 then
-		return '1.0'
-	elseif channels > 0 then
-		return tostring(channels) .. 'ch'
+	local ch = tonumber(channels) or 0
+	if ch == 24 then return '22.2'
+	elseif ch == 16 then return '9.1.6'
+	elseif ch == 12 then return '7.1.4'
+	elseif ch == 10 then return '5.1.4'
+	elseif ch == 8 then return '7.1'
+	elseif ch == 6 then return '5.1'
+	elseif ch == 2 then return '2.0'
+	elseif ch == 1 then return '1.0'
+	elseif ch > 0 then return tostring(ch) .. 'ch'
 	end
 	return ''
+end
+
+local function read_audio_layout_text()
+	local track = mp.get_property_native('current-tracks/audio', {})
+	local orig = ''
+	if type(track) == 'table' then
+		orig = format_channel_layout(track['demux-channels'] or '', track['demux-channel-count'] or 0)
+	end
+
+	local out_hr = mp.get_property('audio-out-params/hr-channels', '')
+	local out_ch = mp.get_property_number('audio-out-params/channel-count', 0)
+	if out_ch <= 0 and out_hr == '' then
+		out_hr = mp.get_property('audio-params/hr-channels', '')
+		out_ch = mp.get_property_number('audio-params/channel-count', 0)
+	end
+	if out_ch <= 0 then out_ch = mp.get_property_number('audio-channels', 0) end
+	local out = format_channel_layout(out_hr, out_ch)
+
+	if orig ~= '' and out ~= '' and orig ~= out then
+		return orig .. ' → ' .. out
+	end
+	return orig ~= '' and orig or out
 end
 
 local function read_audio_codec_text()
