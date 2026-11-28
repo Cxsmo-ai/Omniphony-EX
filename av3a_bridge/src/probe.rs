@@ -154,6 +154,16 @@ pub fn parse_anc_data_block(data: &[u8], start_bit: usize) -> Option<(Vec<AncDat
     Some((entries, cur.bit_pos))
 }
 
+/// Parse the 3-byte DASH lossless Audio Vivid (`av3a.01`) channel configuration
+/// (`0xF0`, `channel_number`, `0x00`) per `T/UWA 009.2-2-2025`.
+pub fn parse_dash_ll_channel_config(bytes: &[u8]) -> Option<u8> {
+    if bytes.len() == 3 && bytes[0] == 0xF0 && bytes[2] == 0x00 && bytes[1] > 0 {
+        Some(bytes[1])
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,5 +272,13 @@ mod tests {
         );
         assert_eq!(next_bit, buf.len() * 8);
         assert_eq!(parse_anc_data_block(&buf[..buf.len() - 1], 0), None);
+    }
+
+    #[test]
+    fn parses_dash_ll_channel_config_per_tuwa_009_2_2() {
+        assert_eq!(parse_dash_ll_channel_config(&[0xF0, 6, 0x00]), Some(6));
+        assert_eq!(parse_dash_ll_channel_config(&[0xF0, 0, 0x00]), None);
+        assert_eq!(parse_dash_ll_channel_config(&[0xE0, 6, 0x00]), None);
+        assert_eq!(parse_dash_ll_channel_config(&[0xF0, 6]), None);
     }
 }

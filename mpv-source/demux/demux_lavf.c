@@ -871,8 +871,10 @@ static void handle_new_stream(demuxer_t *demuxer, int i)
                     codec->codec_tag == MKTAG('A', 'V', '3', 'A') ||
                     codec->codec_tag == MKTAG('a', 'v', 's', '3') ||
                     codec->codec_tag == MKTAG('A', 'V', 'S', '3') ||
+                    codec->codec_tag == MKTAG('A', 'V', 'S', 'A') ||
                     (priv->avif && strcmp(priv->avif->name, "mpegts") == 0 &&
-                     (codec->codec_id == AV_CODEC_ID_NONE ||
+                     (codec->codec_tag == 0xd5 ||
+                      codec->codec_id == AV_CODEC_ID_NONE ||
                       (codec->codec_id == AV_CODEC_ID_MP3 && codec->sample_rate == 0)))))
         {
             sh->codec->codec = "av3a";
