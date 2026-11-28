@@ -150,8 +150,8 @@ function Volume:update_dimensions()
 	local max_y = Elements:v('controls', 'ay') or Elements:v('timeline', 'ay')
 		or display.height - Elements:v('window_border', 'size', 0)
 	local available_height = max_y - min_y
-	local max_height = available_height * 0.8
-	local height = round(math.min(self.size * 6, max_height))
+	local max_height = available_height * 0.62
+	local height = round(math.min(self.size * 5.2, max_height))
 	self.enabled = height > self.size * 2 -- don't render if too small
 	-- Keep the floating volume panel visually detached from the window edge.
 	local margin = self.size + Elements:v('window_border', 'size', 0)
