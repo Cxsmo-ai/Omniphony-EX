@@ -115,6 +115,45 @@ pub fn parse_dca3_config(data: &[u8]) -> Option<Ca3SpecificConfig> {
     }
 }
 
+/// Parsed entry from `anc_data_block()` per the SAMR `GB/T 33475.3` revision draft explanation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AncDataEntry {
+    pub data_type: u8,
+    pub payload_byte_len: usize,
+}
+
+/// Parse and advance past an `anc_data_block()` starting at `start_bit`, returning
+/// the parsed entries and the next bit offset. Returns `None` if truncated.
+pub fn parse_anc_data_block(data: &[u8], start_bit: usize) -> Option<(Vec<AncDataEntry>, usize)> {
+    let mut cur = BitCursor {
+        bytes: data,
+        bit_pos: start_bit,
+    };
+    let count = cur.read_bits(8)? as usize + 1;
+    let mut entries = Vec::with_capacity(count);
+    for _ in 0..count {
+        let data_type = cur.read_bits(8)? as u8;
+        let data_len = cur.read_bits(16)? as usize + 1;
+        if data_type == 1 {
+            entries.push(AncDataEntry {
+                data_type,
+                payload_byte_len: 0,
+            });
+        } else {
+            let skip_bits = data_len.checked_mul(8)?;
+            if cur.bit_pos.checked_add(skip_bits)? > data.len() * 8 {
+                return None;
+            }
+            cur.bit_pos += skip_bits;
+            entries.push(AncDataEntry {
+                data_type,
+                payload_byte_len: data_len,
+            });
+        }
+    }
+    Some((entries, cur.bit_pos))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,5 +233,34 @@ mod tests {
         // 4) Reserved/unsupported codec_ids (0 and 3) must map to UnsupportedCodec.
         assert_eq!(parse_dca3_config(&[0x03, 0x20]), Some(Ca3SpecificConfig::UnsupportedCodec(0)));
         assert_eq!(parse_dca3_config(&[0x33, 0x20]), Some(Ca3SpecificConfig::UnsupportedCodec(3)));
+    }
+
+    #[test]
+    fn parses_anc_data_block_per_gbt_33475_3() {
+        // anc_data_number = 1 (2 entries)
+        // entry 0: type = 1, length = 5 (case 1 breaks without skipping payload bytes)
+        // entry 1: type = 2, length = 2 (skips 3 payload bytes: 0xAA, 0xBB, 0xCC)
+        let buf = [
+            0x01, // anc_data_number = 1 -> 2 entries
+            0x01, 0x00, 0x05, // type = 1, len = 5 (no payload skipped)
+            0x02, 0x00, 0x02, // type = 2, len = 2 -> 3 bytes skipped
+            0xAA, 0xBB, 0xCC,
+        ];
+        let (entries, next_bit) = parse_anc_data_block(&buf, 0).expect("valid anc_data_block");
+        assert_eq!(
+            entries,
+            vec![
+                AncDataEntry {
+                    data_type: 1,
+                    payload_byte_len: 0,
+                },
+                AncDataEntry {
+                    data_type: 2,
+                    payload_byte_len: 3,
+                },
+            ]
+        );
+        assert_eq!(next_bit, buf.len() * 8);
+        assert_eq!(parse_anc_data_block(&buf[..buf.len() - 1], 0), None);
     }
 }
