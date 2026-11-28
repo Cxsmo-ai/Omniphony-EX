@@ -66,32 +66,50 @@ function VolumeSlider:render()
 	cursor:zone('wheel_up', self, function() self:handle_wheel_up() end)
 
 	local ass = assdraw.ass_new()
-	local track_width = math.max(3, round(width * 0.1))
+	local track_width = math.max(5, round(width * 0.16))
 	local track_ax = round(ax + (width - track_width) / 2)
 	local track_bx = track_ax + track_width
-	local track_ay = ay + round(width * 0.45)
-	local value_reserve = round(width * 0.9)
+	local track_ay = ay + round(width * 0.42)
+	local value_reserve = round(width * 0.92)
 	local track_by = by - value_reserve
 	local volume_fraction = clamp(0, state.volume / state.volume_max, 1)
 	local volume_y = track_by - (track_by - track_ay) * volume_fraction
+	local fill_color = state.mute and fg or config.color.match
+	local fill_opacity = visibility * (state.mute and 0.35 or config.opacity.slider_gauge)
 
+	-- Track background
 	ass:rect(track_ax, track_ay, track_bx, track_by, {
-		color = fg, radius = track_width / 2, opacity = visibility * config.opacity.slider,
+		color = fg, radius = track_width / 2, opacity = visibility * math.max(0.24, config.opacity.slider),
 	})
-	ass:rect(track_ax, volume_y, track_bx, track_by, {
-		color = config.color.match,
-		radius = track_width / 2,
-		opacity = visibility * config.opacity.slider_gauge,
-	})
-	ass:circle(track_ax + track_width / 2, volume_y, math.max(2, track_width * 0.75), {
-		color = config.color.match, opacity = visibility,
+	-- Unity (100%) tick mark when volume_max > 100
+	if state.volume_max > 100 and self.nudge_y > track_ay + 2 and self.nudge_y < track_by - 2 then
+		local tick_y = round(self.nudge_y)
+		ass:rect(track_ax - round(3 * state.scale), tick_y - 1, track_bx + round(3 * state.scale), tick_y + 1, {
+			color = fg, opacity = visibility * 0.45,
+		})
+	end
+	-- Filled level
+	if volume_y < track_by then
+		ass:rect(track_ax, volume_y, track_bx, track_by, {
+			color = fill_color,
+			radius = track_width / 2,
+			opacity = fill_opacity,
+		})
+	end
+	-- Thumb handle
+	local thumb_r = math.max(5, round(track_width * 1.05))
+	ass:circle(track_ax + track_width / 2, volume_y, thumb_r, {
+		color = fill_color,
+		border = math.max(1, round(1.5 * state.scale)),
+		border_color = bg,
+		opacity = visibility,
 	})
 
-	local volume_string = tostring(round(state.volume * 10) / 10)
-	local font_size = round(width * 0.44 * options.font_scale)
+	local volume_string = tostring(round(state.volume)) .. '%'
+	local font_size = round(width * 0.36 * options.font_scale)
 	ass:txt(ax + width / 2, by - round(value_reserve * 0.45), 5, volume_string, {
 		size = font_size,
-		color = fg,
+		color = state.mute and config.color.menu_active or fg,
 		bold = true,
 		border = math.max(1, options.text_border * state.scale),
 		border_color = bg,
@@ -171,11 +189,16 @@ function Volume:render()
 	local mute_rect = {ax = self.ax, ay = self.mute_ay, bx = self.bx, by = self.by}
 	cursor:zone('primary_click', mute_rect, function() self:toggle_mute() end)
 	local ass = assdraw.ass_new()
-	ass:rect(self.ax - round(4 * state.scale), self.ay - round(6 * state.scale),
-		self.bx + round(4 * state.scale), self.by + round(4 * state.scale), {
+	local pad_x = round(6 * state.scale)
+	local pad_y = round(8 * state.scale)
+	ass:rect(self.ax - pad_x, self.ay - pad_y,
+		self.bx + pad_x, self.by + pad_x, {
 			color = bg,
-			opacity = visibility * 0.82,
-			radius = state.radius,
+			opacity = visibility * 0.86,
+			border = math.max(1, round(state.scale)),
+			border_color = fg,
+			border_opacity = visibility * 0.14,
+			radius = math.max(state.radius, round(self.size * 0.35)),
 		})
 	local width_half = (mute_rect.bx - mute_rect.ax) / 2
 	local height_half = (mute_rect.by - mute_rect.ay) / 2
