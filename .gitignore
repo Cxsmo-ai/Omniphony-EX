@@ -1,5 +1,8 @@
 target/
-**/*.rs.bk
-*.pdb
-*.lib
-*.exp
+**/target/
+build/
+build-av3a/
+__pycache__/
+*.pyc
+*.bak
+*.log
