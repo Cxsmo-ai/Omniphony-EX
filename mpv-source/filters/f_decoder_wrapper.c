@@ -465,8 +465,11 @@ static bool reinit_decoder(struct priv *p)
         bool is_av3a = p->codec->codec &&
             (strcmp(p->codec->codec, "av3a") == 0 ||
              strcmp(p->codec->codec, "avs3a") == 0);
+        bool is_mpegh = p->codec->codec &&
+            (strcmp(p->codec->codec, "mpegh_3d_audio") == 0 ||
+             strcmp(p->codec->codec, "mpegh") == 0);
         if (driver == &ad_lavc && p->codec->codec &&
-            (is_av3a ||
+            (is_av3a || is_mpegh ||
              ((strcmp(p->codec->codec, "ac4") == 0 ||
                strcmp(p->codec->codec, "truehd") == 0 ||
                strcmp(p->codec->codec, "eac3") == 0 ||

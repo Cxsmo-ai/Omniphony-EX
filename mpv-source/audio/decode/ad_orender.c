@@ -172,12 +172,16 @@ struct priv {
      * again after every engine reset. IAMF has no native decoder in mpv: it
      * never goes to host mode. */
     bool iamf;
+    bool mpegh_raw;
     bool auro_pcm;
     uint8_t *auro_pkt_buf;
     size_t auro_pkt_cap;
     const uint8_t *iamf_config;
     size_t iamf_config_len;
     bool iamf_config_pending;
+    const uint8_t *mpegh_config;
+    size_t mpegh_config_len;
+    bool mpegh_config_pending;
     int host_decoder_idx;       // HOST_DEC_LAVC (PCM) or HOST_DEC_SPDIF (passthrough)
     struct mp_decoder *native;  // lazily-created native child decoder for host mode
     int active_path;            // PATH_* of the last packet, for clean transitions
@@ -636,6 +640,28 @@ static void report_engine_errors(struct mp_filter *da, struct priv *p, bool flus
 
 /* One call into the engine: the packet when there is one, else a drain call
  * at end of stream, for what its decode thread still holds. */
+static size_t write_mhas_packet(uint8_t *dst, uint8_t pkt_type,
+                              const uint8_t *payload, size_t len)
+{
+    size_t hdr = 0;
+    if (len < 2047) {
+        dst[0] = (uint8_t)((pkt_type << 5) | (1 << 3) | ((len >> 8) & 0x07));
+        dst[1] = (uint8_t)(len & 0xff);
+        hdr = 2;
+    } else {
+        uint32_t rem = (uint32_t)(len - 2047);
+        dst[0] = (uint8_t)((pkt_type << 5) | (1 << 3) | 0x07);
+        dst[1] = 0xff;
+        dst[2] = (uint8_t)((rem >> 16) & 0xff);
+        dst[3] = (uint8_t)((rem >> 8) & 0xff);
+        dst[4] = (uint8_t)(rem & 0xff);
+        hdr = 5;
+    }
+    if (len > 0 && payload)
+        memcpy(dst + hdr, payload, len);
+    return hdr + len;
+}
+
 static int engine_call(struct priv *p, struct demux_packet *mpkt, int64_t pts_us,
                        float *samples, size_t capacity, uintptr_t *n_frames,
                        uint32_t *n_ch, int64_t *out_pts_us)
@@ -650,6 +676,44 @@ static int engine_call(struct priv *p, struct demux_packet *mpkt, int64_t pts_us
             if (ret < 0)
                 return ret;
             p->iamf_config_pending = false;
+        }
+        if (p->mpegh_config_pending) {
+            size_t need = 3 + 5 + p->mpegh_config_len;
+            if (need > p->auro_pkt_cap) {
+                uint8_t *nb = talloc_realloc_size(p, p->auro_pkt_buf, need);
+                if (!nb)
+                    return -1;
+                p->auro_pkt_buf = nb;
+                p->auro_pkt_cap = need;
+            }
+            p->auro_pkt_buf[0] = 0xC0;
+            p->auro_pkt_buf[1] = 0x01;
+            p->auro_pkt_buf[2] = 0xA5;
+            size_t total = 3 + write_mhas_packet(p->auro_pkt_buf + 3, 1,
+                                                 p->mpegh_config,
+                                                 p->mpegh_config_len);
+            int ret = p->dl->process(p->renderer, p->auro_pkt_buf,
+                                     total, INT64_MIN, samples,
+                                     capacity, n_frames, n_ch, out_pts_us);
+            if (ret < 0) {
+                MP_ERR(p, "mpegh_config process failed ret=%d\n", ret);
+                return ret;
+            }
+            p->mpegh_config_pending = false;
+        }
+        if (p->mpegh_raw) {
+            size_t need = 5 + (size_t)mpkt->len;
+            if (need > p->auro_pkt_cap) {
+                uint8_t *nb = talloc_realloc_size(p, p->auro_pkt_buf, need);
+                if (!nb)
+                    return -1;
+                p->auro_pkt_buf = nb;
+                p->auro_pkt_cap = need;
+            }
+            size_t total = write_mhas_packet(p->auro_pkt_buf, 2,
+                                             mpkt->buffer, (size_t)mpkt->len);
+            return p->dl->process(p->renderer, p->auro_pkt_buf, total, pts_us,
+                                  samples, capacity, n_frames, n_ch, out_pts_us);
         }
         return p->dl->process(p->renderer, mpkt->buffer, mpkt->len, pts_us,
                               samples, capacity, n_frames, n_ch, out_pts_us);
@@ -1101,6 +1165,7 @@ static void ad_orender_process(struct mp_filter *da)
             if (p->renderer)
                 p->dl->reset(p->renderer);
             p->iamf_config_pending = p->iamf;
+            p->mpegh_config_pending = p->mpegh_raw;
             heard_map_clear(p);
             p->checked_spatial = false;
             p->dl->overlay_set_rendering(1);  // show the spatial overlay again
@@ -1135,6 +1200,7 @@ static void ad_orender_reset(struct mp_filter *da)
     if (p->renderer)
         p->dl->reset(p->renderer);
     p->iamf_config_pending = p->iamf;
+    p->mpegh_config_pending = p->mpegh_raw;
     heard_map_clear(p);
     if (p->native && p->native->f)
         mp_filter_reset(p->native->f);
@@ -1180,6 +1246,7 @@ static struct mp_decoder *create(struct mp_filter *parent,
          strcmp(codec->codec, "ac3") != 0 && strcmp(codec->codec, "dts") != 0 &&
          strcmp(codec->codec, "iamf") != 0 &&
          strcmp(codec->codec, "av3a") != 0 && strcmp(codec->codec, "avs3a") != 0 &&
+         strcmp(codec->codec, "mpegh_3d_audio") != 0 && strcmp(codec->codec, "mpegh") != 0 &&
          strcmp(codec->codec, "flac") != 0 &&
          strcmp(codec->codec, "pcm_s24le") != 0 &&
          strcmp(codec->codec, "pcm_s32le") != 0))
@@ -1238,6 +1305,20 @@ static struct mp_decoder *create(struct mp_filter *parent,
      * forever (channel-object contract, phase 5). */
     p->source_classified = false;
     bool is_av3a = strcmp(codec->codec, "av3a") == 0 || strcmp(codec->codec, "avs3a") == 0;
+    bool is_mpegh = strcmp(codec->codec, "mpegh_3d_audio") == 0 || strcmp(codec->codec, "mpegh") == 0;
+    if (is_mpegh &&
+        (codec->codec_tag == MKTAG('m', 'h', 'a', '1') ||
+         codec->codec_tag == MKTAG('m', 'h', 'a', '2')) &&
+        codec->extradata && codec->extradata_size > 5) {
+        const uint8_t *x = codec->extradata;
+        uint16_t cfg_len = ((uint16_t)x[3] << 8) | x[4];
+        if (cfg_len > 0 && 5 + (int)cfg_len <= codec->extradata_size) {
+            p->mpegh_raw = true;
+            p->mpegh_config = x + 5;
+            p->mpegh_config_len = cfg_len;
+            p->mpegh_config_pending = true;
+        }
+    }
     bool is_pcm_carrier = strcmp(codec->codec, "flac") == 0 ||
                           strcmp(codec->codec, "pcm_s24le") == 0 ||
                           strcmp(codec->codec, "pcm_s32le") == 0;
@@ -1247,7 +1328,7 @@ static struct mp_decoder *create(struct mp_filter *parent,
         p->force_host = true;
         p->source_classified = true;
     }
-    if (p->iamf || is_av3a || p->auro_pcm) {
+    if (p->iamf || is_av3a || is_mpegh || p->auro_pcm) {
         /* Nothing to classify and nothing to fall back to: IAMF/AV3A always
          * render through the engine (the bridge renders every mix/bed/HOA
          * the engine then places), whatever the live channel mode says. */
@@ -1374,6 +1455,8 @@ static struct mp_decoder *create(struct mp_filter *parent,
         p->orender_desc = "IAMF";
     else if (strcmp(codec->codec, "av3a") == 0 || strcmp(codec->codec, "avs3a") == 0)
         p->orender_desc = "Audio Vivid";
+    else if (is_mpegh)
+        p->orender_desc = "MPEG-H 3D Audio";
     else
         p->orender_desc = "TrueHD";
     codec->codec_desc = p->orender_desc;
@@ -1404,6 +1487,10 @@ static void add_decoders(struct mp_decoder_list *list)
                    "Audio Vivid (AVS3-P3) via av3a_bridge and liborender");
     mp_add_decoder(list, "avs3a", "orender",
                    "Audio Vivid (AVS3-P3) via av3a_bridge and liborender");
+    mp_add_decoder(list, "mpegh_3d_audio", "orender",
+                   "Sony 360RA / MPEG-H 3D Audio via mpegh_bridge and liborender");
+    mp_add_decoder(list, "mpegh", "orender",
+                   "Sony 360RA / MPEG-H 3D Audio via mpegh_bridge and liborender");
     mp_add_decoder(list, "flac", "orender",
                    "Auro-3D / Spatial audio via liborender");
     mp_add_decoder(list, "pcm_s24le", "orender",

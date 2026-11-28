@@ -830,6 +830,50 @@ static void handle_new_stream(demuxer_t *demuxer, int i)
                (codec->codec_id == AV_CODEC_ID_MP3 && codec->sample_rate == 0)))))
         {
             sh->codec->codec = "av3a";
+        } else if (codec->codec_type == AVMEDIA_TYPE_AUDIO &&
+                   (codec->codec_tag == MKTAG('m', 'h', 'a', '1') ||
+                    codec->codec_tag == MKTAG('m', 'h', 'a', '2') ||
+                    codec->codec_tag == MKTAG('m', 'h', 'm', '1') ||
+                    codec->codec_tag == MKTAG('m', 'h', 'm', '2')))
+        {
+            sh->codec->codec = "mpegh_3d_audio";
+            if ((codec->codec_tag == MKTAG('m', 'h', 'a', '1') ||
+                 codec->codec_tag == MKTAG('m', 'h', 'a', '2')) &&
+                sh->codec->extradata_size == 0 &&
+                avfc->pb && (avfc->pb->seekable & AVIO_SEEKABLE_NORMAL))
+            {
+                int64_t saved = avio_tell(avfc->pb);
+                int64_t fsz = avio_size(avfc->pb);
+                uint8_t *scan = talloc_size(NULL, 65536);
+                if (scan && saved >= 0) {
+                    int64_t offsets[2] = { 0, fsz > 65536 ? fsz - 65536 : 0 };
+                    int n_pass = fsz > 65536 ? 2 : 1;
+                    for (int pass = 0; pass < n_pass && sh->codec->extradata_size == 0; pass++) {
+                        if (avio_seek(avfc->pb, offsets[pass], SEEK_SET) >= 0) {
+                            int n = avio_read(avfc->pb, scan, 65536);
+                            for (int k = 4; k + 9 <= n; k++) {
+                                if (scan[k] == 'm' && scan[k+1] == 'h' &&
+                                    scan[k+2] == 'a' && scan[k+3] == 'C')
+                                {
+                                    uint32_t bsz = ((uint32_t)scan[k-4] << 24) |
+                                                   ((uint32_t)scan[k-3] << 16) |
+                                                   ((uint32_t)scan[k-2] << 8) |
+                                                   (uint32_t)scan[k-1];
+                                    if (bsz >= 13 && bsz <= 4096 && k + 4 + (int)(bsz - 8) <= n) {
+                                        int plen = (int)(bsz - 8);
+                                        sh->codec->extradata = talloc_size(sh, plen);
+                                        memcpy(sh->codec->extradata, scan + k + 4, plen);
+                                        sh->codec->extradata_size = plen;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    avio_seek(avfc->pb, saved, SEEK_SET);
+                }
+                talloc_free(scan);
+            }
         }
         sh->codec->codec_tag = codec->codec_tag;
         sh->codec->lav_codecpar = avcodec_parameters_alloc();
