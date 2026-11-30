@@ -412,7 +412,12 @@ local function resolve_spawn_mpv_path()
         if executable and executable.is_file then
             return resolved
         end
-        mp.msg.warn("thumbfast cannot locate Yaoplayer.exe: " .. tostring(resolved or requested))
+        local fallback_mpv = mp.command_native({"expand-path", "~~/../mpv.exe"})
+        local fallback_info = fallback_mpv and mp.utils.file_info(fallback_mpv)
+        if fallback_info and fallback_info.is_file then
+            return fallback_mpv
+        end
+        mp.msg.warn("thumbfast cannot locate mpv/Yaoplayer executable: " .. tostring(resolved or requested))
     end
     return mpv_path
 end
