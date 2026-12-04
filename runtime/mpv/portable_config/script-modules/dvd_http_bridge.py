@@ -341,15 +341,15 @@ def parse_udf_bdmv(src: IsoSource):
             "clips": t["clips"],
         })
 
-    # Pick a menu background M2TS if available (small non-trivial stream, e.g. 00004.m2ts or 00000.m2ts)
+    # Pick a rich animated menu background M2TS (prefer largest 10-150 MB clip, else any under 150 MB)
     menu_segments = []
     candidates = []
     for sname, segs in sorted(stream_extents.items()):
         tot = sum(sz for _, sz in segs)
-        if 512 * 1024 <= tot <= 150 * 1024 * 1024:
+        if 2 * 1024 * 1024 <= tot <= 150 * 1024 * 1024:
             candidates.append((tot, sname, segs))
     if candidates:
-        candidates.sort()
+        candidates.sort(reverse=True)
         menu_segments = candidates[0][2]
     elif 1 in title_map:
         menu_segments = title_map[1][:1]

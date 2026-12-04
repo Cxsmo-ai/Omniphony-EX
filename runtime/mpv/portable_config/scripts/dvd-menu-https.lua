@@ -100,11 +100,12 @@ local function render_bluray_menu(osd)
     overlay.res_y = osd.h
 
     local ass = assdraw.ass_new()
-    local panel_w = math.min(680, math.floor(osd.w * 0.62))
+    local s = math.max(0.8, osd.h / 1080)
+    local panel_w = math.min(math.floor(780 * s), math.floor(osd.w * 0.62))
     local max_rows = math.min(#titles, 9)
-    local row_h = 44
-    local header_h = 84
-    local footer_h = 42
+    local row_h = math.floor(48 * s)
+    local header_h = math.floor(90 * s)
+    local footer_h = math.floor(46 * s)
     local panel_h = header_h + max_rows * row_h + footer_h
     local px = math.floor((osd.w - panel_w) / 2)
     local py = math.floor((osd.h - panel_h) / 2)
@@ -113,20 +114,20 @@ local function render_bluray_menu(osd)
     ass:new_event()
     ass:append('{\\an7\\pos(0,0)\\bord2\\shad0\\1c&H18120E&\\1a&H28&\\3c&H00C8FF&\\3a&H60&}')
     ass:draw_start()
-    ass:round_rect_cw(px, py, px + panel_w, py + panel_h, 12)
+    ass:round_rect_cw(px, py, px + panel_w, py + panel_h, math.floor(12 * s))
     ass:draw_stop()
 
     -- Title header
     local disc_title = (dvd_info.volume_id and dvd_info.volume_id ~= '') and dvd_info.volume_id or 'Blu-ray Disc'
     ass:new_event()
     ass:append(string.format(
-        '{\\an7\\pos(%d,%d)\\fs24\\b1\\bord0\\shad1\\1c&HFFFFFF&}%s  {\\fs15\\b0\\1c&H00D4FF&}BLU-RAY MENU',
-        px + 24, py + 18, disc_title
+        '{\\an7\\pos(%d,%d)\\fs%d\\b1\\bord0\\shad1\\1c&HFFFFFF&}%s  {\\fs%d\\b0\\1c&H00D4FF&}BLU-RAY MENU',
+        px + math.floor(24 * s), py + math.floor(18 * s), math.floor(26 * s), disc_title, math.floor(16 * s)
     ))
     ass:new_event()
     ass:append(string.format(
-        '{\\an7\\pos(%d,%d)\\fs14\\bord0\\shad0\\1c&HA8B8C8&}%d playlists · Select a title to stream over HTTPS Range',
-        px + 24, py + 50, #titles
+        '{\\an7\\pos(%d,%d)\\fs%d\\bord0\\shad0\\1c&HA8B8C8&}%d playlists · Select a title to stream over HTTPS Range',
+        px + math.floor(24 * s), py + math.floor(54 * s), math.floor(15 * s), #titles
     ))
 
     -- Scroll window around active_btn_idx
@@ -140,10 +141,10 @@ local function render_bluray_menu(osd)
         local idx = start_idx + row
         local t = titles[idx]
         if not t then break end
-        local rx1 = px + 18
+        local rx1 = px + math.floor(18 * s)
         local ry1 = py + header_h + row * row_h
-        local rx2 = px + panel_w - 18
-        local ry2 = ry1 + row_h - 6
+        local rx2 = px + panel_w - math.floor(18 * s)
+        local ry2 = ry1 + row_h - math.floor(6 * s)
         local selected = (idx == active_btn_idx)
 
         table.insert(bd_hit_boxes, { idx = idx, x1 = rx1, y1 = ry1, x2 = rx2, y2 = ry2 })
@@ -155,7 +156,7 @@ local function render_bluray_menu(osd)
             ass:append('{\\an7\\pos(0,0)\\bord1\\shad0\\1c&H241E1A&\\1a&H55&\\3c&H505050&\\3a&H90&}')
         end
         ass:draw_start()
-        ass:round_rect_cw(rx1, ry1, rx2, ry2, 7)
+        ass:round_rect_cw(rx1, ry1, rx2, ry2, math.floor(7 * s))
         ass:draw_stop()
 
         local color = selected and '&H00E5FF&' or '&HEAEAEA&'
@@ -165,20 +166,20 @@ local function render_bluray_menu(osd)
 
         ass:new_event()
         ass:append(string.format(
-            '{\\an7\\pos(%d,%d)\\fs17\\b%d\\bord0\\shad0\\1c%s}%s',
-            rx1 + 14, ry1 + 9, selected and 1 or 0, color, label
+            '{\\an7\\pos(%d,%d)\\fs%d\\b%d\\bord0\\shad0\\1c%s}%s',
+            rx1 + math.floor(14 * s), ry1 + math.floor(10 * s), math.floor(18 * s), selected and 1 or 0, color, label
         ))
         ass:new_event()
         ass:append(string.format(
-            '{\\an9\\pos(%d,%d)\\fs15\\bord0\\shad0\\1c&HB0C8D8&}%s',
-            rx2 - 14, ry1 + 10, right_meta
+            '{\\an9\\pos(%d,%d)\\fs%d\\bord0\\shad0\\1c&HB0C8D8&}%s',
+            rx2 - math.floor(14 * s), ry1 + math.floor(11 * s), math.floor(16 * s), right_meta
         ))
     end
 
     ass:new_event()
     ass:append(string.format(
-        '{\\an7\\pos(%d,%d)\\fs14\\bord0\\shad0\\1c&H90A4B8&}Up/Down or Mouse · Enter/Click to Play · Home = Return to Menu',
-        px + 24, py + panel_h - 28
+        '{\\an7\\pos(%d,%d)\\fs%d\\bord0\\shad0\\1c&H90A4B8&}Up/Down or Mouse · Enter/Click to Play · Home = Return to Menu',
+        px + math.floor(24 * s), py + panel_h - math.floor(30 * s), math.floor(15 * s)
     ))
 
     overlay.data = ass.text

@@ -31,6 +31,7 @@ struct m_config_option;
 
 void command_init(struct MPContext *mpctx);
 void command_uninit(struct MPContext *mpctx);
+void mp_update_disc_overlay(struct MPContext *mpctx);
 
 // Runtime context for a single command.
 struct mp_cmd_ctx {

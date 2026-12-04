@@ -28,6 +28,9 @@
 
 #include <string.h>
 #include <assert.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include <libbluray/bluray.h>
 #include <libbluray/meta_data.h>
@@ -45,7 +48,9 @@
 #include "options/options.h"
 #include "options/path.h"
 #include "stream.h"
+#include "misc/thread_tools.h"
 #include "osdep/timer.h"
+#include "osdep/threads.h"
 #include "sub/osd.h"
 #include "sub/img_convert.h"
 #include "video/mp_image.h"
@@ -87,9 +92,23 @@ const struct m_sub_options stream_bluray_conf = {
     },
 };
 
+#define BD_CACHE_SLOTS 128
+#define BD_CACHE_BLOCK_LBAS 32 // 64 KB per slot (8 MB total)
+
+struct bd_cache_slot {
+    int64_t base_lba;
+    uint64_t stamp;
+    int valid_lbas;
+    uint8_t data[BD_CACHE_BLOCK_LBAS * 2048];
+};
+
 struct bluray_priv_s {
+    struct mp_log *log;
     BLURAY *bd;
     BLURAY_TITLE_INFO *title_info;
+    stream_t *iso_stream;
+    struct bd_cache_slot *cache;
+    uint64_t cache_clock;
     int num_titles;
     int current_angle;
     int current_title;
@@ -99,9 +118,248 @@ struct bluray_priv_s {
     int cfg_playlist;
     char *cfg_device;
 
+    mp_mutex io_lock;
+    mp_mutex ov_lock;
+    BD_ARGB_BUFFER argb_buf;
+    bool overlay_dirty;
+    bool overlay_visible;
+    bool menu_active;
+    int ov_change_id;
+
     struct mp_bluray_opts *opts;
     struct m_config_cache *opts_cache;
 };
+
+static int bluray_read_blocks(void *handle, void *buf, int lba, int num_blocks)
+{
+    struct bluray_priv_s *b = handle;
+    if (!b || !b->iso_stream || num_blocks <= 0)
+        return 0;
+
+    mp_mutex_lock(&b->io_lock);
+    if (!b->cache) {
+        b->cache = calloc(BD_CACHE_SLOTS, sizeof(struct bd_cache_slot));
+        for (int i = 0; i < BD_CACHE_SLOTS; i++)
+            b->cache[i].base_lba = -1;
+    }
+
+    // Serve small metadata/playlist reads from 64 KB LRU cache
+    if (b->cache && num_blocks <= BD_CACHE_BLOCK_LBAS) {
+        int64_t aligned = ((int64_t)lba / BD_CACHE_BLOCK_LBAS) * BD_CACHE_BLOCK_LBAS;
+        if (lba + num_blocks <= aligned + BD_CACHE_BLOCK_LBAS) {
+            struct bd_cache_slot *hit = NULL;
+            struct bd_cache_slot *lru = &b->cache[0];
+            for (int i = 0; i < BD_CACHE_SLOTS; i++) {
+                if (b->cache[i].base_lba == aligned) {
+                    hit = &b->cache[i];
+                    break;
+                }
+                if (b->cache[i].stamp < lru->stamp)
+                    lru = &b->cache[i];
+            }
+            if (!hit) {
+                if (stream_seek(b->iso_stream, aligned * 2048)) {
+                    int got = stream_read(b->iso_stream, lru->data, BD_CACHE_BLOCK_LBAS * 2048);
+                    if (got > 0) {
+                        lru->base_lba = aligned;
+                        lru->valid_lbas = got / 2048;
+                        hit = lru;
+                    }
+                }
+            }
+            if (hit) {
+                hit->stamp = ++b->cache_clock;
+                int offset_lba = (int)(lba - aligned);
+                int avail = hit->valid_lbas - offset_lba;
+                int take = num_blocks < avail ? num_blocks : avail;
+                if (take > 0) {
+                    memcpy(buf, hit->data + (size_t)offset_lba * 2048, (size_t)take * 2048);
+                    mp_mutex_unlock(&b->io_lock);
+                    return take;
+                }
+            }
+        }
+    }
+
+    int64_t off = (int64_t)lba * 2048;
+    int total = num_blocks * 2048;
+    int ret = -1;
+    if (stream_seek(b->iso_stream, off)) {
+        int got = stream_read(b->iso_stream, buf, total);
+        ret = got > 0 ? got / 2048 : got;
+    }
+    mp_mutex_unlock(&b->io_lock);
+    return ret;
+}
+
+static void bluray_ensure_bdj_env(void)
+{
+#ifdef _WIN32
+    wchar_t exe[MAX_PATH];
+    DWORD len = GetModuleFileNameW(NULL, exe, MAX_PATH);
+    if (len == 0 || len >= MAX_PATH)
+        return;
+    wchar_t *slash = wcsrchr(exe, L'\\');
+    if (slash)
+        *slash = L'\0';
+
+    if (!getenv("JAVA_HOME")) {
+        wchar_t jhome[MAX_PATH], jvm[MAX_PATH];
+        _snwprintf(jhome, MAX_PATH, L"%s\\jre", exe);
+        _snwprintf(jvm, MAX_PATH, L"%s\\bin\\server\\jvm.dll", jhome);
+        if (GetFileAttributesW(jvm) == INVALID_FILE_ATTRIBUTES) {
+            wcsncpy(jhome, L"C:\\Program Files\\Java\\jdk-21", MAX_PATH - 1);
+            jhome[MAX_PATH - 1] = L'\0';
+            _snwprintf(jvm, MAX_PATH, L"%s\\bin\\server\\jvm.dll", jhome);
+        }
+        if (GetFileAttributesW(jvm) != INVALID_FILE_ATTRIBUTES) {
+            SetEnvironmentVariableW(L"JAVA_HOME", jhome);
+            _wputenv_s(L"JAVA_HOME", jhome);
+        }
+    }
+    if (!getenv("LIBBLURAY_CP")) {
+        wchar_t cp[MAX_PATH];
+        _snwprintf(cp, MAX_PATH, L"%s\\libbluray-j2se-1.4.1.jar", exe);
+        if (GetFileAttributesW(cp) != INVALID_FILE_ATTRIBUTES) {
+            SetEnvironmentVariableW(L"LIBBLURAY_CP", cp);
+            _wputenv_s(L"LIBBLURAY_CP", cp);
+        }
+    }
+#endif
+}
+
+static void bluray_argb_lock(BD_ARGB_BUFFER *buf)
+{
+    // Locking is handled around BD_ARGB_OVERLAY_INIT/FLUSH/CLOSE in callback
+    (void)buf;
+}
+
+static void bluray_argb_unlock(BD_ARGB_BUFFER *buf)
+{
+    (void)buf;
+}
+
+static void bluray_argb_overlay_cb(void *handle, const BD_ARGB_OVERLAY *ov)
+{
+    struct bluray_priv_s *b = handle;
+    if (!b || !ov)
+        return;
+    mp_mutex_lock(&b->ov_lock);
+    if (ov->cmd == BD_ARGB_OVERLAY_INIT) {
+        int w = ov->w > 0 ? ov->w : 1920;
+        int h = ov->h > 0 ? ov->h : 1080;
+        if (b->argb_buf.width != w || b->argb_buf.height != h) {
+            for (int i = 0; i < 4; i++) {
+                free(b->argb_buf.buf[i]);
+                b->argb_buf.buf[i] = NULL;
+            }
+            b->argb_buf.width = w;
+            b->argb_buf.height = h;
+        }
+        if (ov->plane < 4 && !b->argb_buf.buf[ov->plane]) {
+            b->argb_buf.buf[ov->plane] = calloc((size_t)w * h, sizeof(uint32_t));
+        }
+        b->overlay_visible = true;
+        MP_INFO(b, "BD-J ARGB INIT plane=%d %dx%d\n", ov->plane, w, h);
+    } else if (ov->cmd == BD_ARGB_OVERLAY_CLOSE) {
+        MP_INFO(b, "BD-J ARGB CLOSE plane=%d\n", ov->plane);
+        if (ov->plane < 4 && b->argb_buf.buf[ov->plane]) {
+            memset(b->argb_buf.buf[ov->plane], 0,
+                   (size_t)b->argb_buf.width * b->argb_buf.height * sizeof(uint32_t));
+        }
+        b->overlay_visible = (b->argb_buf.buf[0] != NULL || b->argb_buf.buf[1] != NULL);
+        b->overlay_dirty = true;
+        b->ov_change_id++;
+    } else if (ov->cmd == BD_ARGB_OVERLAY_FLUSH) {
+        b->overlay_visible = true;
+        b->overlay_dirty = true;
+        b->ov_change_id++;
+        if (b->ov_change_id <= 5)
+            MP_INFO(b, "BD-J ARGB FLUSH plane=%d id=%d\n", ov->plane, b->ov_change_id);
+    }
+    mp_mutex_unlock(&b->ov_lock);
+}
+
+static void bluray_overlay_cb(void *handle, const BD_OVERLAY *ov)
+{
+    struct bluray_priv_s *b = handle;
+    if (!b || !ov)
+        return;
+    mp_mutex_lock(&b->ov_lock);
+    if (ov->cmd == BD_OVERLAY_INIT) {
+        int w = ov->w > 0 ? ov->w : 1920;
+        int h = ov->h > 0 ? ov->h : 1080;
+        if (b->argb_buf.width != w || b->argb_buf.height != h) {
+            for (int i = 0; i < 4; i++) {
+                free(b->argb_buf.buf[i]);
+                b->argb_buf.buf[i] = NULL;
+            }
+            b->argb_buf.width = w;
+            b->argb_buf.height = h;
+        }
+        if (ov->plane < 2 && !b->argb_buf.buf[ov->plane])
+            b->argb_buf.buf[ov->plane] = calloc((size_t)w * h, sizeof(uint32_t));
+    } else if (ov->cmd == BD_OVERLAY_CLEAR && ov->plane < 2 && b->argb_buf.buf[ov->plane]) {
+        memset(b->argb_buf.buf[ov->plane], 0,
+               (size_t)b->argb_buf.width * b->argb_buf.height * sizeof(uint32_t));
+        b->overlay_dirty = true;
+        b->ov_change_id++;
+    } else if (ov->cmd == BD_OVERLAY_CLOSE && ov->plane < 2 && b->argb_buf.buf[ov->plane]) {
+        memset(b->argb_buf.buf[ov->plane], 0,
+               (size_t)b->argb_buf.width * b->argb_buf.height * sizeof(uint32_t));
+        b->overlay_dirty = true;
+        b->ov_change_id++;
+    } else if (ov->cmd == BD_OVERLAY_DRAW && ov->plane < 2 && ov->img && ov->palette) {
+        if (!b->argb_buf.buf[ov->plane]) {
+            b->argb_buf.width = b->argb_buf.width ? b->argb_buf.width : 1920;
+            b->argb_buf.height = b->argb_buf.height ? b->argb_buf.height : 1080;
+            b->argb_buf.buf[ov->plane] = calloc((size_t)b->argb_buf.width * b->argb_buf.height, sizeof(uint32_t));
+        }
+        uint32_t *dst = b->argb_buf.buf[ov->plane];
+        int bw = b->argb_buf.width, bh = b->argb_buf.height;
+        if (dst && bw > 0 && bh > 0) {
+            uint32_t pal[256];
+            for (int i = 0; i < 256; i++) {
+                int y = ov->palette[i].Y - 16;
+                int cr = ov->palette[i].Cr - 128;
+                int cb = ov->palette[i].Cb - 128;
+                uint8_t a = ov->palette[i].T;
+                int r = (298 * y + 409 * cr + 128) >> 8;
+                int g = (298 * y - 100 * cb - 208 * cr + 128) >> 8;
+                int bl = (298 * y + 516 * cb + 128) >> 8;
+                r = r < 0 ? 0 : (r > 255 ? 255 : r);
+                g = g < 0 ? 0 : (g > 255 ? 255 : g);
+                bl = bl < 0 ? 0 : (bl > 255 ? 255 : bl);
+                r = (r * a) / 255; g = (g * a) / 255; bl = (bl * a) / 255;
+                pal[i] = ((uint32_t)a << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | bl;
+            }
+            int x = ov->x, y = ov->y, idx = 0;
+            for (int row = 0; row < ov->h && (ov->y + row) < bh; ) {
+                uint16_t len = ov->img[idx].len;
+                uint16_t col = ov->img[idx].color;
+                idx++;
+                if (len == 0) {
+                    x = ov->x;
+                    row++;
+                    y = ov->y + row;
+                    continue;
+                }
+                uint32_t px = col < 256 ? pal[col] : 0;
+                for (uint16_t k = 0; k < len; k++) {
+                    if (x >= 0 && x < bw && y >= 0 && y < bh)
+                        dst[y * bw + x] = px;
+                    x++;
+                }
+            }
+            b->overlay_visible = true;
+        }
+    } else if (ov->cmd == BD_OVERLAY_FLUSH) {
+        b->overlay_visible = true;
+        b->overlay_dirty = true;
+        b->ov_change_id++;
+    }
+    mp_mutex_unlock(&b->ov_lock);
+}
 
 inline static int play_playlist(struct bluray_priv_s *priv, int playlist)
 {
@@ -123,6 +381,13 @@ static void bluray_stream_close(stream_t *s)
         bd_free_title_info(priv->title_info);
     if (priv->bd)
         bd_close(priv->bd);
+    if (priv->iso_stream)
+        free_stream(priv->iso_stream);
+    free(priv->cache);
+    for (int i = 0; i < 4; i++)
+        free(priv->argb_buf.buf[i]);
+    mp_mutex_destroy(&priv->io_lock);
+    mp_mutex_destroy(&priv->ov_lock);
 }
 
 static void handle_event(stream_t *s, const BD_EVENT *ev)
@@ -130,6 +395,7 @@ static void handle_event(stream_t *s, const BD_EVENT *ev)
     struct bluray_priv_s *b = s->priv;
     switch (ev->event) {
     case BD_EVENT_MENU:
+        b->menu_active = ev->param != 0;
         break;
     case BD_EVENT_STILL:
         break;
@@ -179,10 +445,24 @@ static void handle_event(stream_t *s, const BD_EVENT *ev)
 static int bluray_stream_fill_buffer(stream_t *s, void *buf, int len)
 {
     struct bluray_priv_s *b = s->priv;
-    BD_EVENT event;
-    while (bd_get_event(b->bd, &event))
-        handle_event(s, &event);
-    return bd_read(b->bd, buf, len);
+    BD_EVENT event = {0};
+    for (int tries = 0; tries < 50; tries++) {
+        int r = bd_read_ext(b->bd, buf, len, &event);
+        if (event.event)
+            handle_event(s, &event);
+        while (bd_get_event(b->bd, &event))
+            handle_event(s, &event);
+        if (r > 0)
+            return r;
+        if (r < 0)
+            return r;
+        if (!b->menu_active && b->cfg_title != BLURAY_MENU_TITLE)
+            return 0;
+        if (mp_cancel_test(s->cancel))
+            return 0;
+        mp_sleep_ns(MP_TIME_MS_TO_NS(20));
+    }
+    return 0;
 }
 
 static int bluray_stream_control(stream_t *s, int cmd, void *arg)
@@ -320,6 +600,87 @@ static int bluray_stream_control(stream_t *s, int cmd, void *arg)
         *(char**)arg = talloc_strdup(NULL, meta->di_name);
         return STREAM_OK;
     }
+    case STREAM_CTRL_GET_DISC_MENU_ACTIVE: {
+        *(int *)arg = b->menu_active ? 1 : 0;
+        return STREAM_OK;
+    }
+    case STREAM_CTRL_DISC_NAV_CMD: {
+        struct mp_disc_nav_cmd *nav = arg;
+        if (!nav || !nav->action || !b->bd)
+            return STREAM_ERROR;
+        int64_t pts = bd_tell_time(b->bd);
+        const char *a = nav->action;
+        if (!strcmp(a, "up"))
+            bd_user_input(b->bd, pts, BD_VK_UP);
+        else if (!strcmp(a, "down"))
+            bd_user_input(b->bd, pts, BD_VK_DOWN);
+        else if (!strcmp(a, "left"))
+            bd_user_input(b->bd, pts, BD_VK_LEFT);
+        else if (!strcmp(a, "right"))
+            bd_user_input(b->bd, pts, BD_VK_RIGHT);
+        else if (!strcmp(a, "select"))
+            bd_user_input(b->bd, pts, BD_VK_ENTER);
+        else if (!strcmp(a, "prev"))
+            bd_user_input(b->bd, pts, BD_VK_POPUP);
+        else if (!strcmp(a, "menu")) {
+            if (!bd_play_title(b->bd, BLURAY_TITLE_TOP_MENU)) {
+                bd_user_input(b->bd, pts, BD_VK_ROOT_MENU);
+                bd_menu_call(b->bd, pts);
+            }
+        }
+        else if (!strcmp(a, "popup"))
+            bd_user_input(b->bd, pts, BD_VK_POPUP);
+        else if (!strcmp(a, "skip")) {
+            uint64_t tsz = bd_get_title_size(b->bd);
+            if (tsz > 262144)
+                bd_seek(b->bd, tsz - 262144);
+        }
+        else if (!strcmp(a, "mouse-move"))
+            bd_mouse_select(b->bd, pts, (uint16_t)nav->x, (uint16_t)nav->y);
+        else if (!strcmp(a, "mouse-click")) {
+            bd_mouse_select(b->bd, pts, (uint16_t)nav->x, (uint16_t)nav->y);
+            bd_user_input(b->bd, pts, BD_VK_MOUSE_ACTIVATE);
+        } else
+            return STREAM_UNSUPPORTED;
+        return STREAM_OK;
+    }
+    case STREAM_CTRL_GET_DISC_OVERLAY: {
+        struct mp_disc_overlay_req *req = arg;
+        mp_mutex_lock(&b->ov_lock);
+        req->dirty = b->overlay_dirty;
+        req->visible = b->overlay_visible;
+        req->width = b->argb_buf.width;
+        req->height = b->argb_buf.height;
+        req->change_id = b->ov_change_id;
+        if (b->overlay_dirty && b->overlay_visible && req->bgra &&
+            b->argb_buf.width > 0 && b->argb_buf.height > 0) {
+            size_t npx = (size_t)b->argb_buf.width * b->argb_buf.height;
+            uint32_t *pg = b->argb_buf.buf[0];
+            uint32_t *ig = b->argb_buf.buf[1];
+            for (size_t i = 0; i < npx; i++) {
+                uint32_t p = ig ? ig[i] : 0;
+                if ((p >> 24) == 0 && pg)
+                    p = pg[i];
+                // BD-J ARGB is unpremultiplied or premultiplied; premultiply for SUBBITMAP_BGRA
+                uint32_t a = (p >> 24) & 0xff;
+                if (a == 0) {
+                    req->bgra[i] = 0;
+                } else if (a == 255) {
+                    req->bgra[i] = p;
+                } else {
+                    uint32_t r = (((p >> 16) & 0xff) * a) / 255;
+                    uint32_t g = (((p >> 8) & 0xff) * a) / 255;
+                    uint32_t bl = ((p & 0xff) * a) / 255;
+                    req->bgra[i] = (a << 24) | (r << 16) | (g << 8) | bl;
+                }
+            }
+            b->overlay_dirty = false;
+        } else if (b->overlay_dirty && !b->overlay_visible) {
+            b->overlay_dirty = false;
+        }
+        mp_mutex_unlock(&b->ov_lock);
+        return STREAM_OK;
+    }
     default:
         break;
     }
@@ -383,6 +744,17 @@ static bool check_disc_info(stream_t *s)
 static void select_initial_title(stream_t *s, int title_guess) {
     struct bluray_priv_s *b = s->priv;
 
+    if (b->cfg_title == BLURAY_MENU_TITLE) {
+        if (!bd_play(b->bd))
+            MP_WARN(s, "Couldn't start Blu-ray menu playback.\n");
+        else {
+            b->menu_active = true;
+            int top_ret = bd_play_title(b->bd, BLURAY_TITLE_TOP_MENU);
+            MP_INFO(s, "bd_play_title(TOP_MENU) -> %d\n", top_ret);
+        }
+        b->current_title = bd_get_current_title(b->bd);
+        return;
+    }
     if (b->cfg_title == BLURAY_PLAYLIST_TITLE) {
         if (!play_playlist(b, b->cfg_playlist))
             MP_WARN(s, "Couldn't start playlist '%05d'.\n", b->cfg_playlist);
@@ -436,15 +808,39 @@ static int bluray_stream_open_internal(stream_t *s)
         bd_set_debug_mask(0);
 
     /* open device */
-    char *device_tmp = mp_get_user_path(NULL, s->global, device);
-    BLURAY *bd = bd_open(device_tmp, NULL);
-    talloc_free(device_tmp);
+    b->log = s->log;
+    bluray_ensure_bdj_env();
+    mp_mutex_init(&b->io_lock);
+    mp_mutex_init(&b->ov_lock);
+    b->argb_buf.lock = bluray_argb_lock;
+    b->argb_buf.unlock = bluray_argb_unlock;
+
+    BLURAY *bd = NULL;
+    if (!strncasecmp(device, "http://", 7) || !strncasecmp(device, "https://", 8)) {
+        b->iso_stream = stream_create(device, STREAM_READ | STREAM_ORIGIN_NET,
+                                      s->cancel, s->global);
+        if (b->iso_stream) {
+            bd = bd_init();
+            if (bd && !bd_open_stream(bd, b, bluray_read_blocks)) {
+                bd_close(bd);
+                bd = NULL;
+            }
+        }
+    } else {
+        char *device_tmp = mp_get_user_path(NULL, s->global, device);
+        bd = bd_open(device_tmp, NULL);
+        talloc_free(device_tmp);
+    }
     if (!bd) {
         MP_ERR(s, "Couldn't open Blu-ray device: %s\n", device);
         ret = STREAM_UNSUPPORTED;
         goto err;
     }
     b->bd = bd;
+    if (b->cfg_title == BLURAY_MENU_TITLE) {
+        bd_register_argb_overlay_proc(bd, b, bluray_argb_overlay_cb, &b->argb_buf);
+        bd_register_overlay_proc(bd, b, bluray_overlay_cb);
+    }
 
     if (!check_disc_info(s)) {
         ret = STREAM_UNSUPPORTED;

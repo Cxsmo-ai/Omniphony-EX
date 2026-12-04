@@ -94,6 +94,23 @@ enum stream_ctrl {
     STREAM_CTRL_GET_LANG,
     STREAM_CTRL_GET_CURRENT_TITLE,
     STREAM_CTRL_SET_CURRENT_TITLE,
+    STREAM_CTRL_DISC_NAV_CMD,
+    STREAM_CTRL_GET_DISC_OVERLAY,
+    STREAM_CTRL_GET_DISC_MENU_ACTIVE,
+};
+
+struct mp_disc_nav_cmd {
+    const char *action;
+    int x, y;
+};
+
+struct mp_disc_overlay_req {
+    uint32_t *bgra; // caller-allocated or realloc'd? stream writes into *out_img
+    int width;
+    int height;
+    bool visible;
+    bool dirty;
+    int change_id;
 };
 
 struct stream_lang_req {

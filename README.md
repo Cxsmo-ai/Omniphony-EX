@@ -32,8 +32,8 @@
 
 | Demo | Preview (Click to Watch MP4) | Highlights |
 | --- | --- | --- |
-| **Interactive Blu-ray Menu over HTTPS** | [![Interactive Blu-ray Menu Demo](assets/videos/bluray-menu-poster.png)](assets/videos/bluray-menu-demo.mp4) | UDF 2.50 `BDMV` / `.mpls` playlist menu (`dvd_http_bridge.py`), keyboard/mouse navigation, 1080p AVC + 6ch LPCM via `orender.dll`, `Home` return-to-menu ([MP4, 3.2 MB](assets/videos/bluray-menu-demo.mp4)) |
-| **Audio Vivid (`AV3A`) + `orender.dll`** | [![Audio Vivid Spatial Demo](assets/videos/spatial-audio-poster.png)](assets/videos/spatial-audio-demo.mp4) | Native `av3a_bridge.dll` + `orender.dll` spatial playback with `uosc` controls ([MP4, 0.2 MB](assets/videos/spatial-audio-demo.mp4)) |
+| **Interactive Blu-ray Menu over HTTPS** | [![Interactive Blu-ray Menu Demo](assets/videos/bluray-menu-poster.png)](assets/videos/bluray-menu-demo.mp4) | Native `libbluray` + BD-J/HDMV interactive Blu-ray menu over HTTPS (`bd://menu`, `osd_set_external2`, `libbluray-j2se-1.4.1.jar`), arrow/`Enter` navigation, `End` trailer-skip, `Home` top-menu ([MP4, 5.5 MB](assets/videos/bluray-menu-demo.mp4)) |
+| **Audio Vivid (`AV3A`) + `orender.dll`** | [![Audio Vivid Spatial Demo](assets/videos/spatial-audio-poster.png)](assets/videos/spatial-audio-demo.mp4) | Native `av3a_bridge.dll` + `orender.dll` spatial playback with `stats.lua` & `uosc` controls ([MP4, 0.4 MB](assets/videos/spatial-audio-demo.mp4)) |
 
 ---
 

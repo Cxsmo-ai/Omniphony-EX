@@ -6,14 +6,43 @@ local msg = require 'mp.msg'
 local utils = require 'mp.utils'
 
 local MENU_TYPE = 'yaozhi_disc_menu'
-local BDJ_JAVA_HOME = mp.command_native({'expand-path', '~~/../jre'})
-local BDJ_CLASSPATH = mp.command_native({
-    'expand-path', '~~/../libbluray-j2se-1.5.1.jar'
-})
+local function resolve_bdj_java_home()
+    local candidates = {
+        mp.command_native({'expand-path', '~~/../jre'}),
+        os.getenv('JAVA_HOME') or '',
+        'C:\\Program Files\\Java\\jdk-21',
+        'C:\\Program Files\\Java\\jdk-17',
+    }
+    for _, home in ipairs(candidates) do
+        if home ~= '' then
+            local jvm = home .. '\\bin\\server\\jvm.dll'
+            local info = utils.file_info(jvm)
+            if info and info.is_file then
+                return home, jvm
+            end
+        end
+    end
+    local fallback = mp.command_native({'expand-path', '~~/../jre'})
+    return fallback, fallback .. '\\bin\\server\\jvm.dll'
+end
+
+local function resolve_bdj_jar(prefix)
+    for _, ver in ipairs({'1.4.1', '1.5.1'}) do
+        local p = mp.command_native({'expand-path', '~~/../' .. prefix .. '-' .. ver .. '.jar'})
+        local info = utils.file_info(p)
+        if info and info.is_file then
+            return p
+        end
+    end
+    return mp.command_native({'expand-path', '~~/../' .. prefix .. '-1.4.1.jar'})
+end
+
+local BDJ_JAVA_HOME, BDJ_JVM_DLL = resolve_bdj_java_home()
+local BDJ_CLASSPATH = resolve_bdj_jar('libbluray-j2se')
 local BDJ_RUNTIME_FILES = {
     BDJ_CLASSPATH,
-    mp.command_native({'expand-path', '~~/../libbluray-awt-j2se-1.5.1.jar'}),
-    mp.command_native({'expand-path', '~~/../jre/bin/server/jvm.dll'}),
+    resolve_bdj_jar('libbluray-awt-j2se'),
+    BDJ_JVM_DLL,
 }
 local bdj_process_environment_ready = false
 local bdj_process_environment_detail = '尚未配置'
@@ -224,11 +253,8 @@ local function execute_action(action)
         show_unavailable('请先打开本地光盘、蓝光原盘或 DVD ISO')
         return
     end
-    if is_remote_iso() then
-        show_unavailable('网盘 ISO 保持主标题播放，暂不进入菜单')
-        return
-    end
-    if action ~= 'prev' and not native_menu_session_active() then
+    local stream_fn = mp.get_property('stream-open-filename') or ''
+    if action ~= 'prev' and not native_menu_session_active() and not stream_fn:match('^bd://menu') then
         mp.osd_message(i18n.t('正在重新载入原盘菜单（不会改变默认开关）'), 3)
         mp.commandv('script-message-to', 'auto_iso_loader',
             'open-menu-once', action)
@@ -248,6 +274,7 @@ local function remove_menu_select_shortcuts()
     if not menu_select_shortcuts_installed then return end
     mp.remove_key_binding('yaozhi-disc-select-enter')
     mp.remove_key_binding('yaozhi-disc-select-kp-enter')
+    mp.remove_key_binding('yaozhi-disc-skip-end')
     menu_select_shortcuts_installed = false
 end
 
@@ -261,7 +288,7 @@ local function remove_menu_navigation_shortcuts()
 end
 
 local function request_menu_navigation(action)
-    if not disc_session_loaded or not is_disc_source() or is_remote_iso()
+    if not disc_session_loaded or not is_disc_source()
         or mp.get_property_native('user-data/uosc/menu/type') ~= nil
         or (mp.get_property_native('disc-menu-active') ~= true
             and not menu_navigation_grace)
@@ -290,7 +317,6 @@ local function update_menu_navigation_shortcuts(active)
         menu_navigation_grace_timer = nil
     end
     local local_disc = disc_session_loaded and is_disc_source()
-        and not is_remote_iso()
     if not local_disc or mp.get_property_native('user-data/uosc/menu/type') ~= nil then
         menu_navigation_grace = false
         remove_menu_navigation_shortcuts()
@@ -314,7 +340,6 @@ end
 local function request_menu_select()
     if not disc_session_loaded
         or not is_disc_source()
-        or is_remote_iso()
         or mp.get_property_native('disc-menu-active') ~= true
     then
         return
@@ -323,10 +348,11 @@ local function request_menu_select()
 end
 
 local function request_root_menu()
-    if not disc_session_loaded or not is_disc_source() or is_remote_iso() then
+    if not disc_session_loaded or not is_disc_source() then
         return
     end
-    if not native_menu_session_active() then
+    local stream_fn = mp.get_property('stream-open-filename') or ''
+    if not native_menu_session_active() and not stream_fn:match('^bd://menu') then
         mp.osd_message(i18n.t('正在重新载入蓝光菜单（仅本次）'), 3)
         mp.commandv('script-message-to', 'auto_iso_loader',
             'open-menu-once', 'menu')
@@ -376,7 +402,6 @@ local function update_root_shortcuts()
     -- the highlight/menu disappears so ordinary playback keeps its binding.
     local should_install_select = disc_session_loaded
         and is_disc_source()
-        and not is_remote_iso()
         and mp.get_property_native('disc-menu-active') == true
         and mp.get_property_native('user-data/uosc/menu/type') == nil
     if should_install_select and not menu_select_shortcuts_installed then
@@ -384,6 +409,8 @@ local function update_root_shortcuts()
             request_menu_select)
         mp.add_forced_key_binding('KP_ENTER', 'yaozhi-disc-select-kp-enter',
             request_menu_select)
+        mp.add_forced_key_binding('END', 'yaozhi-disc-skip-end',
+            function() mp.commandv('discnav', 'skip') end)
         menu_select_shortcuts_installed = true
     elseif not should_install_select then
         remove_menu_select_shortcuts()
@@ -531,7 +558,7 @@ mp.observe_property('user-data/uosc/menu/type', 'native', function()
     update_menu_navigation_shortcuts(mp.get_property_native('disc-menu-active'))
 end)
 mp.register_event('file-loaded', function()
-    disc_session_loaded = is_disc_source() and not is_remote_iso()
+    disc_session_loaded = is_disc_source()
     update_root_shortcuts()
     update_menu_navigation_shortcuts(mp.get_property_native('disc-menu-active'))
 end)

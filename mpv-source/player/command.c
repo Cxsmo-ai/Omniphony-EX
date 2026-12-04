@@ -1099,6 +1099,24 @@ static int mp_property_list_chapters(void *ctx, struct m_property *prop,
     return m_property_read_list(action, arg, count, get_chapter_entry, mpctx);
 }
 
+static int mp_property_disc_menu_active(void *ctx, struct m_property *prop,
+                                        int action, void *arg)
+{
+    struct MPContext *mpctx = ctx;
+    if (action == M_PROPERTY_GET_TYPE) {
+        *(struct m_option *)arg = (struct m_option){ .type = CONF_TYPE_FLAG };
+        return M_PROPERTY_OK;
+    }
+    if (action == M_PROPERTY_GET) {
+        int active = 0;
+        if (mpctx->demuxer && mpctx->demuxer->stream)
+            stream_control(mpctx->demuxer->stream, STREAM_CTRL_GET_DISC_MENU_ACTIVE, &active);
+        *(int *)arg = active;
+        return M_PROPERTY_OK;
+    }
+    return M_PROPERTY_NOT_IMPLEMENTED;
+}
+
 static int mp_property_current_edition(void *ctx, struct m_property *prop,
                                       int action, void *arg)
 {
@@ -4384,6 +4402,7 @@ static const struct m_property mp_properties_base[] = {
     {"chapter", mp_property_chapter},
     {"edition", mp_property_edition},
     {"current-edition", mp_property_current_edition},
+    {"disc-menu-active", mp_property_disc_menu_active},
     {"chapters", mp_property_chapters},
     {"editions", mp_property_editions},
     {"metadata", mp_property_metadata},
@@ -5113,6 +5132,77 @@ static void replace_overlay(struct MPContext *mpctx, int id, struct overlay *new
     *ptr = *new;
 
     recreate_overlays(mpctx);
+}
+
+void mp_update_disc_overlay(struct MPContext *mpctx)
+{
+    if (!mpctx || !mpctx->demuxer || !mpctx->demuxer->stream || !mpctx->osd)
+        return;
+    struct mp_disc_overlay_req req = {0};
+    if (stream_control(mpctx->demuxer->stream, STREAM_CTRL_GET_DISC_OVERLAY, &req) != STREAM_OK)
+        return;
+    if (!req.dirty)
+        return;
+    if (!req.visible || req.width <= 0 || req.height <= 0) {
+        osd_set_external2(mpctx->osd, NULL);
+        osd_changed(mpctx->osd);
+        return;
+    }
+    struct sub_bitmaps *sb = talloc_zero(NULL, struct sub_bitmaps);
+    sb->render_index = 0;
+    sb->format = SUBBITMAP_BGRA;
+    sb->change_id = req.change_id > 0 ? req.change_id : 1;
+    sb->packed = mp_image_alloc(IMGFMT_BGRA, req.width, req.height);
+    if (!sb->packed) {
+        talloc_free(sb);
+        return;
+    }
+    talloc_steal(sb, sb->packed);
+    req.bgra = (uint32_t *)sb->packed->planes[0];
+    if (stream_control(mpctx->demuxer->stream, STREAM_CTRL_GET_DISC_OVERLAY, &req) == STREAM_OK) {
+        struct mp_osd_res vo_res = osd_get_vo_res(mpctx->osd);
+        int disp_w = vo_res.w - vo_res.ml - vo_res.mr;
+        int disp_h = vo_res.h - vo_res.mt - vo_res.mb;
+        if (disp_w <= 0 || disp_h <= 0) {
+            disp_w = req.width;
+            disp_h = req.height;
+        }
+        struct sub_bitmap part = {
+            .bitmap = sb->packed->planes[0],
+            .stride = sb->packed->stride[0],
+            .w = req.width,
+            .h = req.height,
+            .x = vo_res.ml,
+            .y = vo_res.mt,
+            .dw = disp_w,
+            .dh = disp_h,
+        };
+        sb->parts = &part;
+        sb->num_parts = 1;
+        sb->packed_w = req.width;
+        sb->packed_h = req.height;
+        osd_set_external2(mpctx->osd, sb);
+        osd_changed(mpctx->osd);
+    }
+    talloc_free(sb);
+}
+
+static void cmd_discnav(void *pcmd)
+{
+    struct mp_cmd_ctx *cmd = pcmd;
+    struct MPContext *mpctx = cmd->mpctx;
+    if (!mpctx->demuxer || !mpctx->demuxer->stream) {
+        cmd->success = false;
+        return;
+    }
+    const char *action = cmd->args[0].v.s;
+    struct mp_disc_nav_cmd nav = {
+        .action = action,
+        .x = cmd->num_args > 1 ? cmd->args[1].v.i : 0,
+        .y = cmd->num_args > 2 ? cmd->args[2].v.i : 0,
+    };
+    if (stream_control(mpctx->demuxer->stream, STREAM_CTRL_DISC_NAV_CMD, &nav) != STREAM_OK)
+        cmd->success = false;
 }
 
 static void cmd_overlay_add(void *pcmd)
@@ -7555,6 +7645,9 @@ const struct mp_cmd_def mp_cmds[] = {
                                                     {"args", OPT_STRING(v.s)} },
         .vararg = true },
 
+    { "discnav", cmd_discnav, { {"action", OPT_STRING(v.s)},
+                                {"x", OPT_INT(v.i), OPTDEF_INT(0)},
+                                {"y", OPT_INT(v.i), OPTDEF_INT(0)} } },
     { "overlay-add", cmd_overlay_add, { {"id", OPT_INT(v.i)},
                                         {"x", OPT_INT(v.i)},
                                         {"y", OPT_INT(v.i)},
