@@ -4,15 +4,17 @@
 
 <br />
 
-<img src="assets/omniphony-ex-logo.png" alt="Omniphony EX Logo" width="96" />
+<img src="assets/omniphony-ex-logo.svg" alt="Omniphony EX Logo" width="96" />
 
 <br />
 
-[![Audio Vivid](https://img.shields.io/badge/Audio_Vivid-AV3A_%7C_HOA1--7_%7C_Objects-00d2c4?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
-[![Sony 360RA / MPEG-H](https://img.shields.io/badge/Sony_360RA-MPEG--H_3D_Audio_(mpegh__bridge)-7c5cff?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
-[![Dolby Atmos](https://img.shields.io/badge/Dolby_Atmos-TrueHD_%7C_EAC3--JOC_%7C_AC--4-31d8ff?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
-[![Auro-3D & DTS:X](https://img.shields.io/badge/Auro--3D_%26_DTS:X-Spatial_Beds_%26_Objects-00ff88?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
-[![bridge_api](https://img.shields.io/badge/bridge__api-v0.8.0_%7C_Native_HOA7-f5c400?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
+<img src="assets/formats/audio/audio-vivid.svg" alt="Audio Vivid (AV3A · HOA7)" height="30" />
+<img src="assets/formats/audio/mpeg-h.svg" alt="MPEG-H Audio (360RA)" height="30" />
+<img src="assets/formats/audio/dolby-atmos.svg" alt="Dolby Atmos (TrueHD · JOC)" height="30" />
+<img src="assets/formats/audio/ac4.svg" alt="Dolby AC-4 (IMS · A-JOC)" height="30" />
+<img src="assets/formats/audio/auro-3d.svg" alt="Auro-3D (9.1 · 10.1 · 13.1)" height="30" />
+<img src="assets/formats/audio/dts-x.svg" alt="DTS:X (Objects)" height="30" />
+<img src="assets/formats/audio/iamf.svg" alt="IAMF (Scene · HOA)" height="30" />
 
 </div>
 
@@ -31,6 +33,54 @@
 ## Supported Spatial & Immersive Audio Formats
 
 All bridges implement **`bridge_api 0.8.0`**, co-load cleanly in `orender.dll` (`av3a, mpegh, ac4, ac4_ims, ac4_stereo, ac4_ajoc, ac4_objects, dolby, dts, auro, iamf`), and render directly to WASAPI or **Omniphony Studio** without intermediate WAV conversion.
+
+### Format Tags (Matched to `mpv` Startup & Timeline Badges)
+
+**Spatial & Immersive Audio**
+
+<p>
+  <img src="assets/formats/audio/audio-vivid.svg" alt="Audio Vivid" height="28" />
+  <img src="assets/formats/audio/mpeg-h.svg" alt="MPEG-H Audio" height="28" />
+  <img src="assets/formats/audio/ac4.svg" alt="Dolby AC-4" height="28" />
+  <img src="assets/formats/audio/dolby-atmos.svg" alt="Dolby Atmos" height="28" />
+  <img src="assets/formats/audio/dolby-truehd.svg" alt="Dolby TrueHD" height="28" />
+  <img src="assets/formats/audio/dolby-digital-plus.svg" alt="Dolby Digital Plus" height="28" />
+  <img src="assets/formats/audio/dolby-digital.svg" alt="Dolby Digital" height="28" />
+  <img src="assets/formats/audio/auro-3d.svg" alt="Auro-3D" height="28" />
+  <img src="assets/formats/audio/dts-x.svg" alt="DTS:X" height="28" />
+  <img src="assets/formats/audio/dts-hd-ma.svg" alt="DTS-HD MA" height="28" />
+  <img src="assets/formats/audio/dts-hd-hra.svg" alt="DTS-HD HRA" height="28" />
+  <img src="assets/formats/audio/dts.svg" alt="DTS" height="28" />
+  <img src="assets/formats/audio/iamf.svg" alt="IAMF" height="28" />
+</p>
+
+**Lossless & Standard Audio**
+
+<p>
+  <img src="assets/formats/audio/flac.svg" alt="FLAC" height="26" />
+  <img src="assets/formats/audio/alac.svg" alt="ALAC" height="26" />
+  <img src="assets/formats/audio/pcm.svg" alt="LPCM" height="26" />
+  <img src="assets/formats/audio/mlp.svg" alt="MLP" height="26" />
+  <img src="assets/formats/audio/ape.svg" alt="APE" height="26" />
+  <img src="assets/formats/audio/wavpack.svg" alt="WavPack" height="26" />
+  <img src="assets/formats/audio/opus.svg" alt="Opus" height="26" />
+  <img src="assets/formats/audio/aac.svg" alt="AAC" height="26" />
+  <img src="assets/formats/audio/vorbis.svg" alt="Vorbis" height="26" />
+  <img src="assets/formats/audio/mp3.svg" alt="MP3" height="26" />
+  <img src="assets/formats/audio/wma.svg" alt="WMA" height="26" />
+  <img src="assets/formats/audio/dra.svg" alt="DRA" height="26" />
+</p>
+
+**Video & Dynamic Range**
+
+<p>
+  <img src="assets/formats/dynamic-range/dolby-vision.svg" alt="Dolby Vision" height="28" />
+  <img src="assets/formats/dynamic-range/hdr-vivid.svg" alt="HDR Vivid" height="28" />
+  <img src="assets/formats/dynamic-range/hdr10-plus.svg" alt="HDR10+" height="28" />
+  <img src="assets/formats/dynamic-range/hdr10.svg" alt="HDR10" height="28" />
+  <img src="assets/formats/dynamic-range/hlg.svg" alt="HLG" height="28" />
+  <img src="assets/formats/dynamic-range/sdr.svg" alt="SDR" height="28" />
+</p>
 
 | Format Family | Codecs & Layouts Supported | Bridge / Decoder |
 | --- | --- | --- |

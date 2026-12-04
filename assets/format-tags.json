@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "source": "runtime/mpv/portable_config/script-assets/startup-format-logos/runtime/manifest.json + Omniphony-EX spatial bridges",
+  "formats": [
+    { "id": "audio-vivid", "category": "audio", "group": "spatial", "label": "AUDIO VIVID", "sub": "AV3A · HOA7", "palette": ["#00D1F0", "#2D95FF", "#705FFF", "#C653FF"] },
+    { "id": "mpeg-h", "category": "audio", "group": "spatial", "label": "MPEG-H AUDIO", "sub": "360RA", "palette": ["#F3D34C", "#FF9D42", "#FA665B", "#C759A5"] },
+    { "id": "ac4", "category": "audio", "group": "spatial", "label": "DOLBY AC-4", "sub": "IMS · A-JOC", "palette": ["#28C9F0", "#3A83FF", "#7B60FF", "#BE56FF"] },
+    { "id": "dolby-atmos", "category": "audio", "group": "spatial", "label": "DOLBY ATMOS", "sub": "TRUEHD · JOC", "palette": ["#24C8FF", "#477DFF", "#9D5CFF", "#D354FF"] },
+    { "id": "dolby-truehd", "category": "audio", "group": "spatial", "label": "DOLBY TRUEHD", "sub": "LOSSLESS", "palette": ["#4FC8FF", "#4877FF", "#8A5DFF"] },
+    { "id": "dolby-digital-plus", "category": "audio", "group": "spatial", "label": "DOLBY DIGITAL+", "sub": "E-AC-3", "palette": ["#20D2E8", "#2D9BFF", "#5869FF", "#995CFF"] },
+    { "id": "dolby-digital", "category": "audio", "group": "spatial", "label": "DOLBY DIGITAL", "sub": "AC-3", "palette": ["#1BD0F0", "#318CFF", "#6B63FF", "#B65CFF"] },
+    { "id": "auro-3d", "category": "audio", "group": "spatial", "label": "AURO-3D", "sub": "9.1 · 10.1 · 13.1", "palette": ["#00E5A3", "#00C2FF", "#3B82F6"] },
+    { "id": "dts-x", "category": "audio", "group": "spatial", "label": "DTS:X", "sub": "OBJECTS", "palette": ["#00D5FF", "#3D83FF", "#895DFF", "#D94DFF"] },
+    { "id": "dts-hd-ma", "category": "audio", "group": "spatial", "label": "DTS-HD MA", "sub": "LOSSLESS", "palette": ["#00D4FF", "#2B9AFF", "#566AFF", "#9A5CFF"] },
+    { "id": "dts-hd-hra", "category": "audio", "group": "spatial", "label": "DTS-HD HRA", "sub": "HIGH RES", "palette": ["#00CFFF", "#347FFF", "#765FFF", "#C355FF"] },
+    { "id": "dts", "category": "audio", "group": "spatial", "label": "DTS", "sub": "CORE", "palette": ["#00CFFF", "#3D86FF", "#7A61FF", "#C653FF"] },
+    { "id": "iamf", "category": "audio", "group": "spatial", "label": "IAMF", "sub": "SCENE · HOA", "palette": ["#34D399", "#22D3EE", "#60A5FA"] },
+
+    { "id": "flac", "category": "audio", "group": "standard", "label": "FLAC", "sub": "", "palette": ["#36D875", "#18CDB2", "#19A8ED", "#5B7CFF"] },
+    { "id": "alac", "category": "audio", "group": "standard", "label": "ALAC", "sub": "", "palette": ["#31D5A0", "#1EBEE7", "#397FFF", "#8162FF"] },
+    { "id": "pcm", "category": "audio", "group": "standard", "label": "LPCM", "sub": "", "palette": ["#21CDE8", "#3DDA9A", "#B8DD3D", "#F0C844"] },
+    { "id": "mlp", "category": "audio", "group": "standard", "label": "MLP", "sub": "", "palette": ["#2ACAF0", "#348CFF", "#7364FF", "#A65AFF"] },
+    { "id": "ape", "category": "audio", "group": "standard", "label": "APE", "sub": "", "palette": ["#F1C94A", "#FF9D43", "#FF675D", "#CF58A9"] },
+    { "id": "wavpack", "category": "audio", "group": "standard", "label": "WAVPACK", "sub": "", "palette": ["#38C8EF", "#378BFF", "#5C6FFF", "#9560FF"] },
+    { "id": "opus", "category": "audio", "group": "standard", "label": "OPUS", "sub": "", "palette": ["#22D1E8", "#258FFF", "#586BFF", "#9C5CFF"] },
+    { "id": "aac", "category": "audio", "group": "standard", "label": "AAC", "sub": "", "palette": ["#FFB94A", "#FF8D45", "#F45F68", "#BF58B4"] },
+    { "id": "vorbis", "category": "audio", "group": "standard", "label": "VORBIS", "sub": "", "palette": ["#17D0E8", "#248FFF", "#526EFF", "#8E60FF"] },
+    { "id": "mp3", "category": "audio", "group": "standard", "label": "MP3", "sub": "", "palette": ["#1ACAE8", "#218CFF", "#516CFF", "#8B60FF"] },
+    { "id": "wma", "category": "audio", "group": "standard", "label": "WMA", "sub": "", "palette": ["#28D4EE", "#2E9BEF", "#546DDF", "#8A5CD7"] },
+    { "id": "dra", "category": "audio", "group": "standard", "label": "DRA", "sub": "", "palette": ["#FF5A54", "#E5282D", "#FF7657", "#C958A5"] },
+
+    { "id": "dolby-vision", "category": "dynamic-range", "group": "video", "label": "DOLBY VISION", "sub": "P5 · P7 · P8", "palette": ["#8B5CFF", "#00C9FF", "#28E094", "#F0D44C", "#FF6C68"] },
+    { "id": "hdr-vivid", "category": "dynamic-range", "group": "video", "label": "HDR VIVID", "sub": "CUVA", "palette": ["#7A5CFF", "#C34DFF", "#FF557A", "#FF9D42"] },
+    { "id": "hdr10-plus", "category": "dynamic-range", "group": "video", "label": "HDR10+", "sub": "DYNAMIC", "palette": ["#00C9FF", "#655BFF", "#D34DFF", "#FF557A", "#FFC34A"] },
+    { "id": "hdr10", "category": "dynamic-range", "group": "video", "label": "HDR10", "sub": "PQ", "palette": ["#00C8FF", "#32D99A", "#E8DB4A", "#FFB544"] },
+    { "id": "hlg", "category": "dynamic-range", "group": "video", "label": "HLG", "sub": "BT.2100", "palette": ["#00D1FF", "#21D6A1", "#D8DF4B", "#FFB547"] },
+    { "id": "sdr", "category": "dynamic-range", "group": "video", "label": "SDR", "sub": "BT.709", "palette": ["#F7372C", "#FF8919", "#F8D326", "#4DCF5B", "#16C4D3", "#2085E1", "#9137D2"] }
+  ]
+}

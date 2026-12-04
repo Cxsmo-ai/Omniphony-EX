@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 197 32" width="197" height="32" role="img" aria-labelledby="title-dts-hd-ma">
+  <title id="title-dts-hd-ma">DTS-HD MA (LOSSLESS)</title>
+  <defs>
+    <linearGradient id="rim-dts-hd-ma" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00D4FF" />
+      <stop offset="33%" stop-color="#2B9AFF" />
+      <stop offset="67%" stop-color="#566AFF" />
+      <stop offset="100%" stop-color="#9A5CFF" />
+    </linearGradient>
+    <linearGradient id="bg-dts-hd-ma" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#111827" />
+      <stop offset="100%" stop-color="#090d16" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="195" height="30" rx="8" fill="url(#bg-dts-hd-ma)" stroke="url(#rim-dts-hd-ma)" stroke-width="1.6" />
+  <text x="60.5" y="20.5" text-anchor="middle" fill="#f8fafc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="0.8">DTS-HD MA</text>
+  <rect x="122" y="6" width="70" height="20" rx="5" fill="#1e293b" fill-opacity="0.85" />
+  <text x="157.0" y="19.5" text-anchor="middle" fill="#00D4FF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.5">LOSSLESS</text>
+</svg>

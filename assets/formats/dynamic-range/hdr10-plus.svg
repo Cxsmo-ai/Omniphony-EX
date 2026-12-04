@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 162 32" width="162" height="32" role="img" aria-labelledby="title-hdr10-plus">
+  <title id="title-hdr10-plus">HDR10+ (DYNAMIC)</title>
+  <defs>
+    <linearGradient id="rim-hdr10-plus" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00C9FF" />
+      <stop offset="25%" stop-color="#655BFF" />
+      <stop offset="50%" stop-color="#D34DFF" />
+      <stop offset="75%" stop-color="#FF557A" />
+      <stop offset="100%" stop-color="#FFC34A" />
+    </linearGradient>
+    <linearGradient id="bg-hdr10-plus" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#111827" />
+      <stop offset="100%" stop-color="#090d16" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="160" height="30" rx="8" fill="url(#bg-hdr10-plus)" stroke="url(#rim-hdr10-plus)" stroke-width="1.6" />
+  <text x="46.5" y="20.5" text-anchor="middle" fill="#f8fafc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="0.8">HDR10+</text>
+  <rect x="94" y="6" width="63" height="20" rx="5" fill="#1e293b" fill-opacity="0.85" />
+  <text x="125.5" y="19.5" text-anchor="middle" fill="#00C9FF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.5">DYNAMIC</text>
+</svg>

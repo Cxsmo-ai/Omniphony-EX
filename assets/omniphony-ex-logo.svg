@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="logo-title">
+  <title id="logo-title">Omniphony EX Logo</title>
+  <defs>
+    <linearGradient id="frameBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#050811"/>
+    </linearGradient>
+    <linearGradient id="frameRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5da9e9"/>
+      <stop offset="100%" stop-color="#2b6cb0"/>
+    </linearGradient>
+    <linearGradient id="speakerBody" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#b8d9ff"/>
+      <stop offset="100%" stop-color="#8cc0f8"/>
+    </linearGradient>
+    <linearGradient id="exRim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#6ee7b7"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#frameBg)" stroke="url(#frameRim)" stroke-width="4"/>
+
+  <!-- Soundwave rings behind speaker -->
+  <g fill="none" stroke="#38bdf8" stroke-linecap="round">
+    <path d="M 60 88 Q 42 128 60 168" stroke-width="8" stroke-opacity="0.22"/>
+    <path d="M 196 88 Q 214 128 196 168" stroke-width="8" stroke-opacity="0.22"/>
+    <path d="M 70 100 Q 56 128 70 156" stroke-width="6" stroke-opacity="0.38"/>
+    <path d="M 186 100 Q 200 128 186 156" stroke-width="6" stroke-opacity="0.38"/>
+  </g>
+
+  <!-- Filmstrip sprocket holes -->
+  <g fill="#f8fafc">
+    <rect x="28" y="28" width="28" height="24" rx="5"/>
+    <rect x="28" y="72" width="28" height="24" rx="5"/>
+    <rect x="28" y="116" width="28" height="24" rx="5"/>
+    <rect x="28" y="160" width="28" height="24" rx="5"/>
+    <rect x="28" y="204" width="28" height="24" rx="5"/>
+    <rect x="200" y="28" width="28" height="24" rx="5"/>
+    <rect x="200" y="72" width="28" height="24" rx="5"/>
+    <rect x="200" y="116" width="28" height="24" rx="5"/>
+    <rect x="200" y="160" width="28" height="24" rx="5"/>
+    <rect x="200" y="204" width="28" height="24" rx="5"/>
+  </g>
+
+  <!-- Speaker cabinet -->
+  <rect x="70" y="36" width="116" height="184" rx="16" fill="url(#speakerBody)"/>
+
+  <!-- Tweeter -->
+  <circle cx="128" cy="70" r="18" fill="#090d16"/>
+  <circle cx="128" cy="70" r="11" fill="#1e293b"/>
+  <circle cx="128" cy="70" r="6" fill="#070a12"/>
+
+  <!-- Woofer -->
+  <circle cx="128" cy="154" r="46" fill="#090d16"/>
+  <circle cx="128" cy="154" r="34" fill="#273244"/>
+  <circle cx="128" cy="154" r="15" fill="#0b101b"/>
+
+  <!-- EX badge -->
+  <rect x="154" y="186" width="90" height="52" rx="16" fill="#0b101a" stroke="url(#exRim)" stroke-width="4"/>
+  <text x="199" y="223" text-anchor="middle" fill="#f8fafc" font-family="'Segoe UI', Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="2">EX</text>
+</svg>
