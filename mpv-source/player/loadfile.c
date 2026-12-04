@@ -320,6 +320,18 @@ void update_demuxer_properties(struct MPContext *mpctx)
     struct demuxer *tracks = mpctx->demuxer;
     if (tracks->events & DEMUX_EVENT_STREAMS) {
         add_demuxer_tracks(mpctx, tracks);
+        if (mpctx->opts->stream_auto_sel &&
+            mpctx->opts->stream_id[0][STREAM_AUDIO] == -1 &&
+            (!mpctx->current_track[0][STREAM_AUDIO] ||
+             mpctx->audio_status == STATUS_EOF))
+        {
+            struct track *sel = select_default_track(mpctx, 0, STREAM_AUDIO);
+            if (sel) {
+                if (sel == mpctx->current_track[0][STREAM_AUDIO])
+                    mp_switch_track_n(mpctx, 0, STREAM_AUDIO, NULL, 0);
+                mp_switch_track_n(mpctx, 0, STREAM_AUDIO, sel, 0);
+            }
+        }
         print_track_list(mpctx, NULL);
         tracks->events &= ~DEMUX_EVENT_STREAMS;
     }

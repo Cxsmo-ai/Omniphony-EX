@@ -673,6 +673,15 @@ void update_ab_loop_clip(struct MPContext *mpctx)
 
 static void handle_osd_redraw(struct MPContext *mpctx)
 {
+    if (mpctx->demuxer && mpctx->demuxer->stream) {
+        int need_flush = 0;
+        if (stream_control(mpctx->demuxer->stream, STREAM_CTRL_CHECK_DISC_FLUSH,
+                           &need_flush) == STREAM_OK && need_flush)
+        {
+            reset_playback_state(mpctx);
+            demux_flush(mpctx->demuxer);
+        }
+    }
     mp_update_disc_overlay(mpctx);
     if (!mpctx->video_out || !mpctx->video_out->config_ok || (mpctx->playing && mpctx->stop_play))
         return;

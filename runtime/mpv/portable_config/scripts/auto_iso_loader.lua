@@ -59,7 +59,7 @@ local stream_buffer_changed = false
 -- 远程原盘扫描会在 UDF 与 MPLS 元数据区之间频繁随机读取。mpv 默认
 -- 128 KiB 流缓冲会把这些读取放大为大量 HTTP Range 往返；32 MiB 只对
 -- 本次远程 ISO 新建的底层流生效，普通视频和全局配置会在起播后恢复。
-local REMOTE_ISO_STREAM_BUFFER = 32 * 1024 * 1024
+local REMOTE_ISO_STREAM_BUFFER = 4 * 1024 * 1024
 -- The overlay is small, so 60fps keeps the 590px traversal visually continuous
 -- without touching the remote stream. Frame deltas are capped so a delayed Lua
 -- callback resumes smoothly instead of jumping across the track.
@@ -995,6 +995,7 @@ mp.add_hook("on_load", 30, function()
 
         mp.set_property("bluray-device", iso_fetch_url)
         mp.set_property("dvd-device", iso_fetch_url)
+        mp.set_property("file-local-options/ad", "lavc")
         mp.set_property("stream-open-filename", "bd://menu")
         return
     end
