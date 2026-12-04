@@ -68,6 +68,7 @@ The following remain intentionally gated until full normative specifications and
 | `runtime/mpv/` | Prebuilt Windows x64 `mpv.exe`, `mpv.com`, `orender.dll` (`0.8.0`), `av3a_bridge.dll`, `mpegh_bridge.dll`, FFmpeg dependencies, and `radiant_lyrics.lua` |
 | `runtime/harletty/` | Prebuilt `harletty 0.9.0` bridges (`harletty_dolby_bridge.dll`, `harletty_dts_bridge.dll`, `harletty_iamf_bridge.dll`) |
 | `runtime/oxideav-ac4/` | Prebuilt `omnifusion_ac4_adapter.dll` (`bridge_api 0.8.0`) for direct AC-4 / AC-4 IMS playback |
+| `runtime/hrtf/` | Meta Universal HRTF SOFA files (`48 kHz / 128-tap` and `192 kHz / 512-tap 32-bit`) for binaural headphone rendering |
 
 ---
 
@@ -79,9 +80,9 @@ Download both ZIPs from **[Releases (`v1.2.0`)](https://github.com/Cxsmo-ai/Omni
 2. **`Omniphony-EX-mpv-win64.zip`** — extract to e.g. `C:\Omniphony-EX\mpv\`
 
 ### 2. Start Omniphony Studio (with SOFA HRTF & `config.yaml`)
-1. Open `C:\Omniphony-EX\studio\` and double-click **`Start-Omniphony-Studio.bat`**.
+1. Open `C:\Omniphony-EX\studio\` and double-click **`Start-Omniphony-Studio.bat`** (or use the latest [`mgth/Omniphony` Studio](https://github.com/mgth/Omniphony/releases) — keep `mpv`'s `bridge_api 0.8.0` `orender.dll` pinned with `--ad-orender-library` so Studio's `engine\orender.dll` does not downgrade your bridges).
    - It automatically copies the included portable `config.yaml` into `C:\ProgramData\omniphony\config.yaml` (if one does not already exist) and launches `omniphony-studio-egui.exe`.
-   - `config.yaml` comes preconfigured for **`binaural`** headphone mode with **SOFA HRTF** (`.\hrtf\Meta_Universal_HRTF_48k_16384pts_128tap_Omniphony.sofa`; a 192 kHz / 512-tap `.sofa` is also included in `hrtf\`).
+   - `config.yaml` comes preconfigured for **`binaural`** headphone mode with **SOFA HRTF** (`.\hrtf\Meta_Universal_HRTF_48k_16384pts_128tap_Omniphony.sofa`; a 192 kHz / 512-tap 32-bit `.sofa` is also included in `hrtf\` and in `runtime/hrtf/` in this repo).
 2. In **Omniphony Studio**, verify or select your Windows **Output Device** (headphones, DAC, or Voicemeeter Input).
 3. *(Optional — auto-load all bridges)* In `C:\ProgramData\omniphony\config.yaml` under `render.bridge_paths`, point to the DLLs inside `C:\Omniphony-EX\mpv\bridges\` so `orender.dll` auto-detects every format (`av3a`, `mpegh`, `ac4`, `truehd`, `eac3`, `dts`, `auro`, `iamf`):
    ```yaml
