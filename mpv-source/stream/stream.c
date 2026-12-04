@@ -690,6 +690,12 @@ void stream_drop_buffers(stream_t *s)
     stream_resize_buffer(s, 0, 0);
 }
 
+void stream_reset_linear(stream_t *s)
+{
+    stream_drop_buffers(s);
+    s->pos = 0;
+}
+
 // Seek function bypassing the local stream buffer.
 static bool stream_seek_unbuffered(stream_t *s, int64_t newpos)
 {

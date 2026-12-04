@@ -234,7 +234,7 @@ static bool handle_playlist_transition(demuxer_t *demuxer, uint64_t new_gen)
         MP_TARRAY_APPEND(p, p->retired_slaves, p->num_retired, p->slave);
         p->slave = NULL;
     }
-    stream_drop_buffers(demuxer->stream);
+    stream_reset_linear(demuxer->stream);
     reset_pts(demuxer);
     struct demuxer *next = open_disc_slave(demuxer);
     if (!next)
