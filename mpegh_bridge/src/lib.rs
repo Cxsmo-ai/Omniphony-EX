@@ -602,12 +602,14 @@ pub fn get_library() -> BridgeLibRef {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     #[test]
     fn decodes_mhas_sine_cicp16() {
-        let p = Path::new(r"C:\OmniFusion\modules\libmpegh\smoke_test_suite\inp\sine_1khz_cicp16.mhas");
-        let data = std::fs::read(p).expect("read mhas");
+        let Some(p) = std::env::var_os("MPEGH_TEST_MHAS").map(std::path::PathBuf::from) else {
+            eprintln!("skipping decodes_mhas_sine_cicp16: set MPEGH_TEST_MHAS to run");
+            return;
+        };
+        let data = std::fs::read(&p).expect("read mhas");
         assert_eq!(probe::probe_input(&data, RInputTransport::Raw, 0).verdict, bridge_api::RProbeVerdict::Claim);
 
         let mut bridge = MpeghBridge::new(false);
@@ -632,8 +634,11 @@ mod tests {
 
     #[test]
     fn decodes_raw_mha1_sine_cicp16() {
-        let p = Path::new(r"C:\OmniFusion\modules\libmpegh\smoke_test_suite\inp\sine_1khz_cicp16.mhas");
-        let data = std::fs::read(p).expect("read mhas");
+        let Some(p) = std::env::var_os("MPEGH_TEST_MHAS").map(std::path::PathBuf::from) else {
+            eprintln!("skipping decodes_raw_mha1_sine_cicp16: set MPEGH_TEST_MHAS to run");
+            return;
+        };
+        let data = std::fs::read(&p).expect("read mhas");
         let mut bridge = MpeghBridge::new(false);
         assert!(bridge.configure(RStr::from("input_codec"), RStr::from("mha1")));
 
@@ -662,8 +667,11 @@ mod tests {
 
     #[test]
     fn decodes_tri_mhas() {
-        let p = Path::new(r"C:\Users\picky\.gemini\antigravity\brain\ad3ade42-0204-4b80-b32d-a2295590b2c7\scratch\mpegh_test\tri_mhas.bin");
-        let data = std::fs::read(p).expect("read tri_mhas");
+        let Some(p) = std::env::var_os("MPEGH_TEST_TRI_MHAS").map(std::path::PathBuf::from) else {
+            eprintln!("skipping decodes_tri_mhas: set MPEGH_TEST_TRI_MHAS to run");
+            return;
+        };
+        let data = std::fs::read(&p).expect("read tri_mhas");
         let mut bridge = MpeghBridge::new(false);
         assert!(bridge.configure(RStr::from("input_codec"), RStr::from("mpegh_3d_audio")));
         let mut total_frames = 0usize;
