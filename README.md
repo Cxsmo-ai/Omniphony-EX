@@ -30,10 +30,10 @@
 
 ### Live Demos (Recorded via AgenticOBS)
 
-| Demo | Preview (Click to Watch MP4) | Highlights |
+| Demo | Preview (Auto-Plays · Click for 1080p MP4) | Highlights |
 | --- | --- | --- |
-| **Interactive Blu-ray Menu over HTTPS** | [![Interactive Blu-ray Menu Demo](assets/videos/bluray-menu-poster.png)](assets/videos/bluray-menu-demo.mp4) | Native `libbluray` + BD-J/HDMV interactive Blu-ray menu over HTTPS (`bd://menu`, `osd_set_external2`, `libbluray-j2se-1.4.1.jar`), arrow/`Enter` navigation, `End` trailer-skip, `Home` top-menu ([MP4, 5.5 MB](assets/videos/bluray-menu-demo.mp4)) |
-| **Audio Vivid (`AV3A`) + `orender.dll`** | [![Audio Vivid Spatial Demo](assets/videos/spatial-audio-poster.png)](assets/videos/spatial-audio-demo.mp4) | Native `av3a_bridge.dll` + `orender.dll` spatial playback with `stats.lua` & `uosc` controls ([MP4, 0.4 MB](assets/videos/spatial-audio-demo.mp4)) |
+| **Interactive Blu-ray Menu over HTTPS** | [![Interactive Blu-ray Menu Demo](assets/videos/bluray-menu-preview.gif)](assets/videos/bluray-menu-demo.mp4) | Native `libbluray` + BD-J/HDMV interactive Blu-ray menu over HTTPS (`bd://menu`, `osd_set_external2`, `libbluray-j2se-1.4.1.jar`), arrow/`Enter` navigation, `End` trailer-skip, `Home` top-menu ([MP4, 5.5 MB](assets/videos/bluray-menu-demo.mp4) · [Poster PNG](assets/videos/bluray-menu-poster.png)) |
+| **Audio Vivid (`AV3A`) + `orender.dll`** | [![Audio Vivid Spatial Demo](assets/videos/spatial-audio-preview.gif)](assets/videos/spatial-audio-demo.mp4) | Native `av3a_bridge.dll` + `orender.dll` spatial playback with `stats.lua` & `uosc` controls ([MP4, 0.4 MB](assets/videos/spatial-audio-demo.mp4) · [Poster PNG](assets/videos/spatial-audio-poster.png)) |
 
 ---
 
@@ -110,6 +110,7 @@ The following remain intentionally gated until full normative specifications and
 - **Sony 360RA / MPEG-H 3D Audio (`mpegh_bridge.dll` + `mpv`):** Verified `mpv.exe` WASAPI playback (`Selected decoder: orender`, `48000Hz 7.1 8ch float`, exit `0`) on Fraunhofer `mpegh-test-content` `CICP_06` (5.1) baseline & fragmented MP4, `CICP_16` (7.1.4) MP4 (including `--start=0.5` seek), `CICP_19` (7.1.4+4H) `lc_baseline_compatible` MP4, gapless `CICP_16` -> `CICP_19` transition, `TRI_Fileset_17_514H_D1_D2_D3_O1_24bit2160p50.audio.mp4` (`mhm1` 5.1.4 + objects), `sine_1khz_cicp16.mp4` / `sine_1khz_cicp19.mp4` (`mha1`), and MPEG-TS `0x2D` streams (`mpegh_cicp_16_baseline_32kbps_single.ts`, `mpegh_cicp_06_baseline_32kbps_cont_2000.ts`, `mpegh_cicp_06_baseline_32kbps_multi_5.ts`).
 - **Audio Vivid (`av3a_bridge.dll` + `mpv`):** Verified compressed AV3A MPEG-TS playback & seeking (`--start=2`, exit `0`) on `playlist_761477780_1710946736.ts` alongside `.av3a` unit & HOA1–HOA7 fixtures.
 - **IAMF (`harletty_iamf_bridge.dll` + `mpv`):** `mpv` routes `A_IAMF` Matroska tracks with `IAConfigurationBox` v1 `CodecPrivate` extradata to `orender`. Verified `iamf2mka.py` -> `mpv.exe` -> `harletty_iamf_bridge.dll` (`exit=0`) on `iamf-tools` `noise_1024samp_5p1_opus.iamf`, `noise_1024samp_stereo_flac.iamf`, `noise_3s_stereo_opus.iamf`, and `tones_100ms_1OA_stereo_opus.iamf` (`tones_256samp_5p1_pcm.iamf` `ipcm` currently fails bridge descriptor validation). Raw `.iamf` files are split by FFmpeg's `iamf` demuxer into elementary `opus`/`flac` streams, so mux `.iamf` to `.mka` via `iamf2mka.py` for spatial playback.
+- **Native Blu-ray BD-J / HDMV Interactive Menus (`bd://menu` over Local & HTTPS ISO):** `stream_bluray.c` streams Blu-ray `.iso` images over HTTP(S) with an 8 MB LRU block cache (`128 × 64 KB`), initializes BD-J (`libbluray-j2se-1.4.1.jar` + `libbluray-awt-j2se-1.4.1.jar` + JDK 21), and composites 1920×1080 BGRA BD-J/HDMV overlays via `osd_set_external2`. Use `Arrow` keys + `Enter` (`discnav select`) to navigate, `Home` (`discnav menu`) to return to the Top Menu, and **`End`** (`discnav skip`) to jump past First Play promo/trailer reels straight to the interactive disc menu.
 
 ---
 
@@ -122,7 +123,7 @@ The following remain intentionally gated until full normative specifications and
 | `mpegh_bridge/` | Rust + C (`libmpegh` external-rendering) `bridge_api 0.8.0` plugin for Sony 360RA / MPEG-H 3D Audio |
 | `avs3a-rust/` | Native Rust `AVS3-P3` bitstream parser & neural/HOA decoder |
 | `bridge_api/` | Vendored `bridge_api 0.8.0` crate so the repo builds self-contained |
-| `runtime/mpv/` | Prebuilt Windows x64 `mpv.exe`, `mpv.com`, `orender.dll` (`0.8.0`), `av3a_bridge.dll`, `mpegh_bridge.dll`, FFmpeg dependencies, and `radiant_lyrics.lua` |
+| `runtime/mpv/` | Prebuilt Windows x64 `mpv.exe`, `mpv.com`, `orender.dll` (`0.8.0`), `av3a_bridge.dll`, `mpegh_bridge.dll`, `libbluray-j2se-1.4.1.jar`, `libbluray-awt-j2se-1.4.1.jar`, FFmpeg dependencies, `disc-menu.lua`, `auto_iso_loader.lua`, and `radiant_lyrics.lua` |
 | `runtime/harletty/` | Prebuilt `harletty 0.9.0` bridges (`harletty_dolby_bridge.dll`, `harletty_dts_bridge.dll`, `harletty_iamf_bridge.dll`) |
 | `runtime/oxideav-ac4/` | Prebuilt `omnifusion_ac4_adapter.dll` (`bridge_api 0.8.0`) for direct AC-4 / AC-4 IMS playback |
 | `runtime/hrtf/` | Meta Universal HRTF SOFA files (`48 kHz / 128-tap` and `192 kHz / 512-tap 32-bit`) for binaural headphone rendering |
