@@ -28,6 +28,13 @@
 
 ![Omniphony Studio 3D Spatial Renderer](assets/omniphony-studio-3d-spatial.png)
 
+### Live Demos (Recorded via AgenticOBS)
+
+| Demo | Preview (Click to Watch MP4) | Highlights |
+| --- | --- | --- |
+| **Interactive Blu-ray Menu over HTTPS** | [![Interactive Blu-ray Menu Demo](assets/videos/bluray-menu-poster.png)](assets/videos/bluray-menu-demo.mp4) | UDF 2.50 `BDMV` / `.mpls` playlist menu (`dvd_http_bridge.py`), keyboard/mouse navigation, 1080p AVC + 6ch LPCM via `orender.dll`, `Home` return-to-menu ([MP4, 3.2 MB](assets/videos/bluray-menu-demo.mp4)) |
+| **Audio Vivid (`AV3A`) + `orender.dll`** | [![Audio Vivid Spatial Demo](assets/videos/spatial-audio-poster.png)](assets/videos/spatial-audio-demo.mp4) | Native `av3a_bridge.dll` + `orender.dll` spatial playback with `uosc` controls ([MP4, 0.2 MB](assets/videos/spatial-audio-demo.mp4)) |
+
 ---
 
 ## Supported Spatial & Immersive Audio Formats
