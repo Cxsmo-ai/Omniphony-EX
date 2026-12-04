@@ -8,11 +8,11 @@
 
 <br />
 
-[![Audio Vivid](https://img.shields.io/badge/Audio_Vivid-AV3A_%7C_HOA1--7_%7C_Objects-00d2c4?style=for-the-badge)](https://github.com/Cxsmo-org/Omniphony-EX)
-[![Sony 360RA / MPEG-H](https://img.shields.io/badge/Sony_360RA-MPEG--H_3D_Audio_(mpegh__bridge)-7c5cff?style=for-the-badge)](https://github.com/Cxsmo-org/Omniphony-EX)
-[![Dolby Atmos](https://img.shields.io/badge/Dolby_Atmos-TrueHD_%7C_EAC3--JOC_%7C_AC--4-31d8ff?style=for-the-badge)](https://github.com/Cxsmo-org/Omniphony-EX)
-[![Auro-3D & DTS:X](https://img.shields.io/badge/Auro--3D_%26_DTS:X-Spatial_Beds_%26_Objects-00ff88?style=for-the-badge)](https://github.com/Cxsmo-org/Omniphony-EX)
-[![bridge_api](https://img.shields.io/badge/bridge__api-v0.8.0_%7C_Native_HOA7-f5c400?style=for-the-badge)](https://github.com/Cxsmo-org/Omniphony-EX)
+[![Audio Vivid](https://img.shields.io/badge/Audio_Vivid-AV3A_%7C_HOA1--7_%7C_Objects-00d2c4?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
+[![Sony 360RA / MPEG-H](https://img.shields.io/badge/Sony_360RA-MPEG--H_3D_Audio_(mpegh__bridge)-7c5cff?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
+[![Dolby Atmos](https://img.shields.io/badge/Dolby_Atmos-TrueHD_%7C_EAC3--JOC_%7C_AC--4-31d8ff?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
+[![Auro-3D & DTS:X](https://img.shields.io/badge/Auro--3D_%26_DTS:X-Spatial_Beds_%26_Objects-00ff88?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
+[![bridge_api](https://img.shields.io/badge/bridge__api-v0.8.0_%7C_Native_HOA7-f5c400?style=for-the-badge)](https://github.com/Cxsmo-ai/Omniphony-EX)
 
 </div>
 
@@ -74,7 +74,7 @@ The following remain intentionally gated until full normative specifications and
 ## Easy Release Setup Guide (Files & URLs + Studio + SOFA + Config)
 
 ### 1. Download & Extract the Release ZIPs
-Download both ZIPs from **[Releases (`v1.2.0`)](https://github.com/Cxsmo-org/Omniphony-EX/releases/tag/v1.2.0)**:
+Download both ZIPs from **[Releases (`v1.2.0`)](https://github.com/Cxsmo-ai/Omniphony-EX/releases/tag/v1.2.0)**:
 1. **`Omniphony-Studio-SOFA-Config-win64.zip`** — extract to e.g. `C:\Omniphony-EX\studio\`
 2. **`Omniphony-EX-mpv-win64.zip`** — extract to e.g. `C:\Omniphony-EX\mpv\`
 
