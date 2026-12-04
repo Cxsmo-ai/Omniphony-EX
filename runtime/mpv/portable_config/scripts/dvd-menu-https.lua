@@ -71,18 +71,140 @@ local function stop_bridge()
     clear_overlay()
 end
 
+local function format_duration(sec)
+    sec = math.floor(tonumber(sec) or 0)
+    local h = math.floor(sec / 3600)
+    local m = math.floor((sec % 3600) / 60)
+    local s = sec % 60
+    if h > 0 then
+        return string.format('%d:%02d:%02d', h, m, s)
+    end
+    return string.format('%02d:%02d', m, s)
+end
+
+local bd_hit_boxes = {}
+
+local function render_bluray_menu(osd)
+    local titles = dvd_info and dvd_info.titles or {}
+    if #titles == 0 then
+        clear_overlay()
+        return
+    end
+    if active_btn_idx < 1 then active_btn_idx = 1 end
+    if active_btn_idx > #titles then active_btn_idx = #titles end
+
+    if not overlay then
+        overlay = mp.create_osd_overlay('ass-events')
+    end
+    overlay.res_x = osd.w
+    overlay.res_y = osd.h
+
+    local ass = assdraw.ass_new()
+    local panel_w = math.min(680, math.floor(osd.w * 0.62))
+    local max_rows = math.min(#titles, 9)
+    local row_h = 44
+    local header_h = 84
+    local footer_h = 42
+    local panel_h = header_h + max_rows * row_h + footer_h
+    local px = math.floor((osd.w - panel_w) / 2)
+    local py = math.floor((osd.h - panel_h) / 2)
+
+    -- Semi-transparent dark glass backdrop
+    ass:new_event()
+    ass:append('{\\an7\\pos(0,0)\\bord2\\shad0\\1c&H18120E&\\1a&H28&\\3c&H00C8FF&\\3a&H60&}')
+    ass:draw_start()
+    ass:round_rect_cw(px, py, px + panel_w, py + panel_h, 12)
+    ass:draw_stop()
+
+    -- Title header
+    local disc_title = (dvd_info.volume_id and dvd_info.volume_id ~= '') and dvd_info.volume_id or 'Blu-ray Disc'
+    ass:new_event()
+    ass:append(string.format(
+        '{\\an7\\pos(%d,%d)\\fs24\\b1\\bord0\\shad1\\1c&HFFFFFF&}%s  {\\fs15\\b0\\1c&H00D4FF&}BLU-RAY MENU',
+        px + 24, py + 18, disc_title
+    ))
+    ass:new_event()
+    ass:append(string.format(
+        '{\\an7\\pos(%d,%d)\\fs14\\bord0\\shad0\\1c&HA8B8C8&}%d playlists · Select a title to stream over HTTPS Range',
+        px + 24, py + 50, #titles
+    ))
+
+    -- Scroll window around active_btn_idx
+    local start_idx = 1
+    if active_btn_idx > max_rows then
+        start_idx = active_btn_idx - max_rows + 1
+    end
+    bd_hit_boxes = {}
+
+    for row = 0, max_rows - 1 do
+        local idx = start_idx + row
+        local t = titles[idx]
+        if not t then break end
+        local rx1 = px + 18
+        local ry1 = py + header_h + row * row_h
+        local rx2 = px + panel_w - 18
+        local ry2 = ry1 + row_h - 6
+        local selected = (idx == active_btn_idx)
+
+        table.insert(bd_hit_boxes, { idx = idx, x1 = rx1, y1 = ry1, x2 = rx2, y2 = ry2 })
+
+        ass:new_event()
+        if selected then
+            ass:append('{\\an7\\pos(0,0)\\bord2\\shad0\\1c&H382B14&\\1a&H20&\\3c&H00D4FF&\\3a&H10&}')
+        else
+            ass:append('{\\an7\\pos(0,0)\\bord1\\shad0\\1c&H241E1A&\\1a&H55&\\3c&H505050&\\3a&H90&}')
+        end
+        ass:draw_start()
+        ass:round_rect_cw(rx1, ry1, rx2, ry2, 7)
+        ass:draw_stop()
+
+        local color = selected and '&H00E5FF&' or '&HEAEAEA&'
+        local ch_text = (t.chapters and t.chapters > 0) and string.format(' · %d ch', t.chapters) or ''
+        local label = string.format('%02d. %s  [%s]', idx, t.label or ('Title ' .. idx), t.mpls or '')
+        local right_meta = string.format('%s%s', format_duration(t.duration), ch_text)
+
+        ass:new_event()
+        ass:append(string.format(
+            '{\\an7\\pos(%d,%d)\\fs17\\b%d\\bord0\\shad0\\1c%s}%s',
+            rx1 + 14, ry1 + 9, selected and 1 or 0, color, label
+        ))
+        ass:new_event()
+        ass:append(string.format(
+            '{\\an9\\pos(%d,%d)\\fs15\\bord0\\shad0\\1c&HB0C8D8&}%s',
+            rx2 - 14, ry1 + 10, right_meta
+        ))
+    end
+
+    ass:new_event()
+    ass:append(string.format(
+        '{\\an7\\pos(%d,%d)\\fs14\\bord0\\shad0\\1c&H90A4B8&}Up/Down or Mouse · Enter/Click to Play · Home = Return to Menu',
+        px + 24, py + panel_h - 28
+    ))
+
+    overlay.data = ass.text
+    overlay:update()
+end
+
 local function render_menu_highlight()
-    if not in_menu or not dvd_info or not dvd_info.buttons or #dvd_info.buttons == 0 then
+    if not in_menu or not dvd_info then
+        clear_overlay()
+        return
+    end
+    local osd = mp.get_property_native('osd-dimensions')
+    if not osd or not osd.w or osd.w <= 0 or osd.h <= 0 then
+        return
+    end
+    if dvd_info.disc_type == 'bluray' then
+        render_bluray_menu(osd)
+        return
+    end
+    if not dvd_info.buttons or #dvd_info.buttons == 0 then
         clear_overlay()
         return
     end
     local btn = dvd_info.buttons[active_btn_idx]
     if not btn then
         clear_overlay()
-        return
-    end
-    local osd = mp.get_property_native('osd-dimensions')
-    if not osd or not osd.w or osd.w <= 0 or osd.h <= 0 then
         return
     end
 
@@ -126,7 +248,20 @@ local function render_menu_highlight()
 end
 
 local function activate_button(idx)
-    if not bridge_port or not dvd_info or not dvd_info.buttons then return end
+    if not bridge_port or not dvd_info then return end
+    if dvd_info.disc_type == 'bluray' then
+        local titles = dvd_info.titles or {}
+        local t = titles[idx or active_btn_idx]
+        if not t then return end
+        in_menu = false
+        clear_overlay()
+        mp.set_property('loop-file', 'no')
+        local url = string.format('http://127.0.0.1:%d/bd/title/%d.m2ts', bridge_port, t.id)
+        msg.info(string.format('[dvd-menu-https] Playing Blu-ray title %d (%s) -> %s', t.id, t.mpls or '', url))
+        mp.commandv('loadfile', url, 'replace')
+        return
+    end
+    if not dvd_info.buttons then return end
     local btn = dvd_info.buttons[idx or active_btn_idx]
     if not btn then return end
     local vts = btn.vts or idx or 1
@@ -139,7 +274,19 @@ local function activate_button(idx)
 end
 
 local function move_selection(dir)
-    if not in_menu or not dvd_info or not dvd_info.buttons or #dvd_info.buttons == 0 then
+    if not in_menu or not dvd_info then return end
+    if dvd_info.disc_type == 'bluray' then
+        local titles = dvd_info.titles or {}
+        if #titles == 0 then return end
+        if dir == 'down' or dir == 'right' then
+            active_btn_idx = (active_btn_idx % #titles) + 1
+        else
+            active_btn_idx = ((active_btn_idx - 2) % #titles) + 1
+        end
+        render_menu_highlight()
+        return
+    end
+    if not dvd_info.buttons or #dvd_info.buttons == 0 then
         return
     end
     local btn = dvd_info.buttons[active_btn_idx]
@@ -157,10 +304,19 @@ local function move_selection(dir)
 end
 
 local function hit_test_mouse()
-    if not in_menu or not dvd_info or not dvd_info.buttons then return nil end
+    if not in_menu or not dvd_info then return nil end
     local mx, my = mp.get_mouse_pos()
     local osd = mp.get_property_native('osd-dimensions')
     if not mx or not my or not osd or osd.w <= 0 or osd.h <= 0 then return nil end
+    if dvd_info.disc_type == 'bluray' then
+        for _, box in ipairs(bd_hit_boxes) do
+            if mx >= box.x1 and mx <= box.x2 and my >= box.y1 and my <= box.y2 then
+                return box.idx
+            end
+        end
+        return nil
+    end
+    if not dvd_info.buttons then return nil end
     local vw = mp.get_property_number('video-params/w') or dvd_info.menu_width or 720
     local vh = mp.get_property_number('video-params/h') or dvd_info.menu_height or 576
     local disp_w = osd.w - (osd.ml or 0) - (osd.mr or 0)
@@ -181,7 +337,8 @@ local function open_menu_stream()
     in_menu = true
     active_btn_idx = 1
     mp.set_property('loop-file', 'inf')
-    local url = string.format('http://127.0.0.1:%d/menu.vob', bridge_port)
+    local ep = (dvd_info and dvd_info.disc_type == 'bluray') and '/menu.m2ts' or '/menu.vob'
+    local url = string.format('http://127.0.0.1:%d%s', bridge_port, ep)
     mp.commandv('loadfile', url, 'replace')
 end
 
@@ -317,7 +474,8 @@ mp.register_event('file-loaded', function()
     if in_menu then
         mp.osd_message('', 0)
         if dvd_info and dvd_info.volume_id then
-            mp.set_property('force-media-title', tostring(dvd_info.volume_id) .. ' · DVD Menu')
+            local suffix = dvd_info.disc_type == 'bluray' and ' · Blu-ray Menu' or ' · DVD Menu'
+            mp.set_property('force-media-title', tostring(dvd_info.volume_id) .. suffix)
         end
         render_menu_highlight()
         mp.commandv('script-message-to', 'uosc', 'flash-elements', 'timeline,controls,top_bar')

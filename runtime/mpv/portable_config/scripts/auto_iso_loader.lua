@@ -905,6 +905,33 @@ local function allow_local_strm_disc(path)
     end
 end
 
+local function probe_remote_iso_filename(url)
+    if type(url) ~= 'string' or not url:lower():match('^https?://') then return nil end
+    if url:match('^https?://127%.0%.0%.1[:/]') or url:match('^https?://localhost[:/]') then
+        return nil
+    end
+    local res = mp.command_native({
+        name = 'subprocess',
+        capture_stdout = true,
+        args = {'curl.exe', '-sI', '-L', '--max-time', '4', url},
+        playback_only = false,
+    })
+    if not res or res.status ~= 0 or not res.stdout then return nil end
+    for line in res.stdout:gmatch('[^\r\n]+') do
+        local cd = line:match('^[Cc]ontent%-[Dd]isposition:%s*(.+)$')
+        if cd then
+            local fn = cd:match('filename%*=[^\'"]*\'[^\'"]*\'([^;%s]+)')
+                or cd:match('filename="([^"]+)"')
+                or cd:match('filename=([^;%s]+)')
+            if fn then
+                fn = percent_decode(fn)
+                if is_disc_image_name(fn) then return fn end
+            end
+        end
+    end
+    return nil
+end
+
 ----------------------------------------------------------------------
 -- on_load 钩子
 ----------------------------------------------------------------------
@@ -923,20 +950,25 @@ mp.add_hook("on_load", 30, function()
     local real_name = pst_disc_image_name(original_path)
         or pst_disc_image_name(fetch_path)
         or (is_disc_image_name(network_name) and network_name or nil)
+    local fetch_ready = not network_media
+        or fetch_path:lower():match('^https?://') ~= nil
+    if fetch_ready and not real_name and not is_iso_file(original_path)
+        and not is_iso_file(fetch_path)
+        and fetch_path:lower():match('^https?://') then
+        real_name = probe_remote_iso_filename(fetch_path)
+    end
     disc_generation = disc_generation + 1
 
     -- network-media 会先把网盘入口换成 127.0.0.1 的 /media/<token>；
     -- 真实文件名只留在 network-connections/name。入口未解析成功时不要拦截，
     -- 让 network-media 自己的错误提示走完。
-    local fetch_ready = not network_media
-        or fetch_path:lower():match('^https?://') ~= nil
     if fetch_ready and (real_name or is_iso_file(original_path)
             or is_iso_file(fetch_path)) then
-        local display_path = iso_url_path(original_path)
+        local display_path = real_name or iso_url_path(original_path)
         msg.info("[ISO] 拦截: " .. short_path(display_path, 50))
         local remote = is_remote_iso(original_path)
             or is_remote_iso(fetch_path)
-            or (network_name ~= '' and fetch_ready
+            or ((real_name ~= nil or network_name ~= '') and fetch_ready
                 and fetch_path:lower():match('^https?://') ~= nil)
         set_iso_state(original_path, fetch_path, remote, real_name)
 

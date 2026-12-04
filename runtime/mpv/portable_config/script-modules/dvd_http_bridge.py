@@ -145,6 +145,228 @@ def parse_iso9660_video_ts(src: IsoSource):
     return vol_id, {k: (off, sz) for k, (off, sz, is_dir) in vts_files.items() if not is_dir}
 
 
+def parse_udf_bdmv(src: IsoSource):
+    """Parse UDF 2.50 Metadata Partition for BDMV playlists and M2TS stream extents."""
+    avdp = src.read_range(256 * 2048, 2048)
+    if struct.unpack_from("<H", avdp, 0)[0] != 2:
+        raise RuntimeError("Not a valid UDF 2.50 Blu-ray image")
+    mvds_len, mvds_loc = struct.unpack_from("<II", avdp, 16)
+    vds = src.read_range(mvds_loc * 2048, mvds_len)
+
+    part_start = None
+    fsd_lba = None
+    meta_file_lba = None
+    vol_id = "BLU-RAY DISC"
+
+    pos = 0
+    while pos + 512 <= len(vds):
+        tag = struct.unpack_from("<H", vds, pos)[0]
+        if tag == 8:
+            break
+        if tag == 1:
+            raw_vid = vds[pos + 24 : pos + 56]
+            vid_len = raw_vid[31] if len(raw_vid) == 32 else 0
+            if raw_vid and raw_vid[0] in (8, 16) and 1 < vid_len <= 31:
+                payload = raw_vid[1:vid_len]
+                vol_id = payload.decode("utf-16-be" if raw_vid[0] == 16 else "latin1", "replace").replace("\x00", "").strip() or vol_id
+        elif tag == 5:
+            part_start = struct.unpack_from("<I", vds, pos + 188)[0]
+        elif tag == 6:
+            _, fsd_lba, _ = struct.unpack_from("<IIH", vds, pos + 248)
+            n_pm = struct.unpack_from("<I", vds, pos + 268)[0]
+            pm_off = pos + 440
+            for _ in range(n_pm):
+                pm_type = vds[pm_off]
+                pm_len = vds[pm_off + 1]
+                if pm_type == 2 and pm_len == 64:
+                    meta_file_lba = struct.unpack_from("<I", vds, pm_off + 40)[0]
+                pm_off += pm_len
+        pos += 2048
+
+    if part_start is None or fsd_lba is None or meta_file_lba is None:
+        raise RuntimeError("Missing UDF 2.50 metadata partition")
+
+    mfe = src.read_range((part_start + meta_file_lba) * 2048, 2048)
+    mfe_tag = struct.unpack_from("<H", mfe, 0)[0]
+    mfe_off_ea = 168 if mfe_tag == 261 else 208
+    l_ea, l_ad = struct.unpack_from("<II", mfe, mfe_off_ea)
+    ad_off = mfe_off_ea + 8 + l_ea
+    meta_buf = bytearray()
+    for i in range(0, l_ad, 16):
+        elen, elba, _ = struct.unpack_from("<IIH", mfe, ad_off + i)
+        elen &= 0x3FFFFFFF
+        if elen:
+            meta_buf.extend(src.read_range((part_start + elba) * 2048, elen))
+
+    def read_fe(lba: int, is_dir: bool = False):
+        fe = meta_buf[lba * 2048 : (lba + 1) * 2048]
+        ftag = struct.unpack_from("<H", fe, 0)[0]
+        ad_type = struct.unpack_from("<H", fe, 18)[0] & 7
+        info_len = struct.unpack_from("<Q", fe, 56)[0]
+        off_ea = 168 if ftag == 261 else 208
+        lea, lad = struct.unpack_from("<II", fe, off_ea)
+        aoff = off_ea + 8 + lea
+        if ad_type == 3:
+            return bytes(fe[aoff : aoff + info_len]), info_len, []
+        out = bytearray()
+        exts = []
+        step = 8 if ad_type == 0 else 16
+        for i in range(0, lad, step):
+            if ad_type == 0:
+                ln, lb = struct.unpack_from("<II", fe, aoff + i)
+                ep = 1 if is_dir else 0
+            else:
+                ln, lb, ep = struct.unpack_from("<IIH", fe, aoff + i)
+            ln &= 0x3FFFFFFF
+            if ln:
+                if ep == 1:
+                    out.extend(meta_buf[lb * 2048 : lb * 2048 + ln])
+                else:
+                    exts.append(((part_start + lb) * 2048, ln))
+        return bytes(out[:info_len]), info_len, exts
+
+    def parse_fid(data: bytes):
+        p = 0
+        res = {}
+        while p + 38 <= len(data):
+            if struct.unpack_from("<H", data, p)[0] != 257:
+                break
+            l_fi = data[p + 19]
+            lba = struct.unpack_from("<I", data, p + 24)[0]
+            l_iu = struct.unpack_from("<H", data, p + 36)[0]
+            nr = data[p + 38 + l_iu : p + 38 + l_iu + l_fi]
+            if nr:
+                name = nr[1:].decode("utf-16-be" if nr[0] == 16 else "latin1", "replace")
+                res[name] = lba
+            p += ((38 + l_iu + l_fi + 3) // 4) * 4
+        return res
+
+    fsd = meta_buf[fsd_lba * 2048 : (fsd_lba + 1) * 2048]
+    root_lba = struct.unpack_from("<I", fsd, 404)[0]
+    root_d = parse_fid(read_fe(root_lba, True)[0])
+    if "BDMV" not in root_d:
+        raise RuntimeError("BDMV directory not found in UDF image")
+    bdmv_d = parse_fid(read_fe(root_d["BDMV"], True)[0])
+    pl_d = parse_fid(read_fe(bdmv_d["PLAYLIST"], True)[0])
+    st_d = parse_fid(read_fe(bdmv_d["STREAM"], True)[0])
+
+    # Try disc title from BDMV/META/DL/bdmt_eng.xml
+    if "META" in bdmv_d:
+        try:
+            meta_d = parse_fid(read_fe(bdmv_d["META"], True)[0])
+            if "DL" in meta_d:
+                dl_d = parse_fid(read_fe(meta_d["DL"], True)[0])
+                for xml_name in ("bdmt_eng.xml", "bdmt_zho.xml", "bdmt_jpn.xml"):
+                    if xml_name in dl_d:
+                        xdata, xsz, xexts = read_fe(dl_d[xml_name], False)
+                        if not xdata and xexts:
+                            xdata = src.read_range(xexts[0][0], xsz)
+                        m = re.search(rb"<di:name>([^<]+)</di:name>", xdata)
+                        if m:
+                            vol_id = m.group(1).decode("utf-8", "replace").strip()
+                            break
+        except Exception:
+            pass
+
+    stream_extents = {}
+    for sname, slba in st_d.items():
+        if sname.lower().endswith(".m2ts"):
+            _, ssz, sexts = read_fe(slba, False)
+            if sexts:
+                # Trim last extent to exact file size
+                trimmed = []
+                rem = ssz
+                for off, ln in sexts:
+                    take = min(rem, ln)
+                    if take > 0:
+                        trimmed.append((off, take))
+                        rem -= take
+                stream_extents[sname.lower()] = trimmed
+
+    raw_titles = []
+    seen_clips = set()
+    for pname, plba in sorted(pl_d.items()):
+        if not pname.lower().endswith(".mpls"):
+            continue
+        pdata, psz, pexts = read_fe(plba, False)
+        if not pdata and pexts:
+            pdata = src.read_range(pexts[0][0], psz)
+        if pdata[:4] != b"MPLS":
+            continue
+        pl_pos, mark_pos = struct.unpack_from(">II", pdata, 8)
+        n_items = struct.unpack_from(">H", pdata, pl_pos + 6)[0]
+        p = pl_pos + 10
+        clips = []
+        dur_s = 0.0
+        for _ in range(n_items):
+            item_len = struct.unpack_from(">H", pdata, p)[0]
+            clip_id = pdata[p + 2 : p + 7].decode("ascii", "ignore")
+            in_t, out_t = struct.unpack_from(">II", pdata, p + 14)
+            dur_s += max(0, out_t - in_t) / 45000.0
+            clips.append(clip_id.lower() + ".m2ts")
+            p += 2 + item_len
+        n_marks = struct.unpack_from(">H", pdata, mark_pos + 4)[0] if mark_pos + 6 <= len(pdata) else 0
+        # Skip massive BD-J still/loop playlists (>30 repeated items)
+        if len(clips) > 30 or dur_s < 5.0:
+            continue
+        segs = []
+        for c in clips:
+            segs.extend(stream_extents.get(c, []))
+        if not segs:
+            continue
+        clip_sig = tuple(clips)
+        if clip_sig in seen_clips:
+            continue
+        seen_clips.add(clip_sig)
+        raw_titles.append({
+            "mpls": pname,
+            "duration": round(dur_s, 1),
+            "chapters": n_marks,
+            "clips": clips,
+            "segments": segs,
+        })
+
+    raw_titles.sort(key=lambda t: t["duration"], reverse=True)
+    title_map = {}
+    titles_meta = []
+    for idx, t in enumerate(raw_titles[:24], start=1):
+        title_map[idx] = t["segments"]
+        role = "Main Feature" if idx == 1 else f"Bonus / Title {idx}"
+        titles_meta.append({
+            "id": idx,
+            "mpls": t["mpls"],
+            "label": role,
+            "duration": t["duration"],
+            "chapters": t["chapters"],
+            "clips": t["clips"],
+        })
+
+    # Pick a menu background M2TS if available (small non-trivial stream, e.g. 00004.m2ts or 00000.m2ts)
+    menu_segments = []
+    candidates = []
+    for sname, segs in sorted(stream_extents.items()):
+        tot = sum(sz for _, sz in segs)
+        if 512 * 1024 <= tot <= 150 * 1024 * 1024:
+            candidates.append((tot, sname, segs))
+    if candidates:
+        candidates.sort()
+        menu_segments = candidates[0][2]
+    elif 1 in title_map:
+        menu_segments = title_map[1][:1]
+
+    return {
+        "disc_type": "bluray",
+        "volume_id": vol_id,
+        "menu_segments": menu_segments,
+        "vts_map": title_map,
+        "titles": titles_meta,
+        "buttons": [],
+        "vts_count": len(title_map),
+        "menu_width": 1920,
+        "menu_height": 1080,
+    }
+
+
 def scan_pci_buttons(src: IsoSource, vob_off: int, vob_size: int):
     """Scan the start of a menu VOB for DVD PCI highlight button rectangles."""
     chunk_sz = min(vob_size, 8 * 1024 * 1024)
@@ -192,6 +414,13 @@ def scan_pci_buttons(src: IsoSource, vob_off: int, vob_size: int):
     return []
 
 
+def build_disc_layout(src: IsoSource):
+    try:
+        return build_dvd_layout(src)
+    except Exception:
+        return parse_udf_bdmv(src)
+
+
 def build_dvd_layout(src: IsoSource):
     vol_id, files = parse_iso9660_video_ts(src)
 
@@ -222,9 +451,11 @@ def build_dvd_layout(src: IsoSource):
         btn["vts"] = vts_nums[i] if i < len(vts_nums) else (vts_nums[0] if vts_nums else 1)
 
     return {
+        "disc_type": "dvd",
         "volume_id": vol_id,
         "menu_segments": menu_segments or [],
         "vts_map": vts_map,
+        "titles": [],
         "buttons": buttons,
         "vts_count": len(vts_nums),
         "menu_width": 720,
@@ -331,11 +562,14 @@ def make_handler(src: IsoSource, layout: dict, server_ref: list):
 
         def do_HEAD(self):
             path = urlparse(self.path).path
-            if path == "/menu.vob":
+            if path in ("/menu.vob", "/menu.m2ts"):
                 self._serve_segments(layout["menu_segments"], send_body=False)
-            elif path.startswith("/vts/") and path.endswith(".vob"):
+            elif (path.startswith("/vts/") and path.endswith(".vob")) or (
+                path.startswith("/bd/title/") and path.endswith(".m2ts")
+            ):
                 try:
-                    idx = int(path[5:-4])
+                    raw = path[5:-4] if path.startswith("/vts/") else path[10:-5]
+                    idx = int(raw)
                 except ValueError:
                     self.send_error(404)
                     return
@@ -352,19 +586,24 @@ def make_handler(src: IsoSource, layout: dict, server_ref: list):
             if path == "/info.json":
                 self._send_json(
                     {
+                        "disc_type": layout.get("disc_type", "dvd"),
                         "volume_id": layout["volume_id"],
                         "buttons": layout["buttons"],
+                        "titles": layout.get("titles", []),
                         "vts_count": layout["vts_count"],
                         "vts_ids": sorted(layout["vts_map"].keys()),
                         "menu_width": layout["menu_width"],
                         "menu_height": layout["menu_height"],
                     }
                 )
-            elif path == "/menu.vob":
+            elif path in ("/menu.vob", "/menu.m2ts"):
                 self._serve_segments(layout["menu_segments"], send_body=True)
-            elif path.startswith("/vts/") and path.endswith(".vob"):
+            elif (path.startswith("/vts/") and path.endswith(".vob")) or (
+                path.startswith("/bd/title/") and path.endswith(".m2ts")
+            ):
                 try:
-                    idx = int(path[5:-4])
+                    raw = path[5:-4] if path.startswith("/vts/") else path[10:-5]
+                    idx = int(raw)
                 except ValueError:
                     self.send_error(404)
                     return
@@ -390,7 +629,7 @@ def main():
     target = sys.argv[1]
     port_file = sys.argv[2] if len(sys.argv) >= 3 else None
     src = IsoSource(target)
-    layout = build_dvd_layout(src)
+    layout = build_disc_layout(src)
     server_ref = []
     handler = make_handler(src, layout, server_ref)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
