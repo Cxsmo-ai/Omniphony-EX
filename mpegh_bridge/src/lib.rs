@@ -603,13 +603,15 @@ pub fn get_library() -> BridgeLibRef {
 mod tests {
     use super::*;
 
+    fn required_fixture(var: &str) -> Vec<u8> {
+        let path = std::env::var_os(var).unwrap_or_else(|| panic!("{var} must be set"));
+        std::fs::read(&path).unwrap_or_else(|e| panic!("cannot read {var}: {e}"))
+    }
+
     #[test]
+    #[ignore = "Requires external MPEG-H fixture (set MPEGH_TEST_MHAS)"]
     fn decodes_mhas_sine_cicp16() {
-        let Some(p) = std::env::var_os("MPEGH_TEST_MHAS").map(std::path::PathBuf::from) else {
-            eprintln!("skipping decodes_mhas_sine_cicp16: set MPEGH_TEST_MHAS to run");
-            return;
-        };
-        let data = std::fs::read(&p).expect("read mhas");
+        let data = required_fixture("MPEGH_TEST_MHAS");
         assert_eq!(probe::probe_input(&data, RInputTransport::Raw, 0).verdict, bridge_api::RProbeVerdict::Claim);
 
         let mut bridge = MpeghBridge::new(false);
@@ -633,12 +635,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Requires external MPEG-H fixture (set MPEGH_TEST_MHAS)"]
     fn decodes_raw_mha1_sine_cicp16() {
-        let Some(p) = std::env::var_os("MPEGH_TEST_MHAS").map(std::path::PathBuf::from) else {
-            eprintln!("skipping decodes_raw_mha1_sine_cicp16: set MPEGH_TEST_MHAS to run");
-            return;
-        };
-        let data = std::fs::read(&p).expect("read mhas");
+        let data = required_fixture("MPEGH_TEST_MHAS");
         let mut bridge = MpeghBridge::new(false);
         assert!(bridge.configure(RStr::from("input_codec"), RStr::from("mha1")));
 
@@ -666,12 +665,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Requires external MPEG-H fixture (set MPEGH_TEST_TRI_MHAS)"]
     fn decodes_tri_mhas() {
-        let Some(p) = std::env::var_os("MPEGH_TEST_TRI_MHAS").map(std::path::PathBuf::from) else {
-            eprintln!("skipping decodes_tri_mhas: set MPEGH_TEST_TRI_MHAS to run");
-            return;
-        };
-        let data = std::fs::read(&p).expect("read tri_mhas");
+        let data = required_fixture("MPEGH_TEST_TRI_MHAS");
         let mut bridge = MpeghBridge::new(false);
         assert!(bridge.configure(RStr::from("input_codec"), RStr::from("mpegh_3d_audio")));
         let mut total_frames = 0usize;
