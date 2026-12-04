@@ -319,7 +319,26 @@ void update_demuxer_properties(struct MPContext *mpctx)
     }
     struct demuxer *tracks = mpctx->demuxer;
     if (tracks->events & DEMUX_EVENT_STREAMS) {
+        int old_num_tracks = mpctx->num_tracks;
         add_demuxer_tracks(mpctx, tracks);
+        if (old_num_tracks > 0 && mpctx->num_tracks > old_num_tracks) {
+            struct track *new_v = NULL;
+            struct track *new_a = NULL;
+            for (int n = old_num_tracks; n < mpctx->num_tracks; n++) {
+                struct track *t = mpctx->tracks[n];
+                if (t->type == STREAM_VIDEO && !new_v)
+                    new_v = t;
+                if (t->type == STREAM_AUDIO && !new_a)
+                    new_a = t;
+            }
+            if (new_v) {
+                if (mpctx->opts->stream_id[0][STREAM_VIDEO] != -2)
+                    mp_switch_track_n(mpctx, 0, STREAM_VIDEO, new_v, 0);
+                if (mpctx->opts->stream_id[0][STREAM_AUDIO] != -2)
+                    mp_switch_track_n(mpctx, 0, STREAM_AUDIO, new_a, 0);
+                reset_playback_state(mpctx);
+            }
+        }
         if (mpctx->opts->stream_auto_sel &&
             mpctx->opts->stream_id[0][STREAM_AUDIO] == -1 &&
             (!mpctx->current_track[0][STREAM_AUDIO] ||

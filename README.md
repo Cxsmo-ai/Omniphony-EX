@@ -32,7 +32,7 @@
 
 | Demo | Preview (Auto-Plays · Click for 1080p MP4) | Highlights |
 | --- | --- | --- |
-| **Interactive Blu-ray Menu over HTTPS** | [![Interactive Blu-ray Menu Demo](assets/videos/bluray-menu-preview.gif)](assets/videos/bluray-menu-demo.mp4) | Native `libbluray` + BD-J/HDMV interactive Blu-ray menu over HTTPS (`bd://menu`, `osd_set_external2`, `libbluray-j2se-1.4.1.jar`), arrow/`Enter` navigation, `End` trailer-skip, `Home` top-menu ([MP4, 4.3 MB](assets/videos/bluray-menu-demo.mp4) · [Poster PNG](assets/videos/bluray-menu-poster.png)) |
+| **Interactive Blu-ray Menu over HTTPS** | [![Interactive Blu-ray Menu Demo](assets/videos/bluray-menu-preview.gif)](assets/videos/bluray-menu-demo.mp4) | Native `libbluray` + BD-J/HDMV interactive Blu-ray menu over HTTPS (`bd://menu`, `osd_set_external2`, `libbluray-j2se-1.4.1.jar`), arrow/`Enter` navigation, `End` trailer-skip, `Home` top-menu ([MP4, 7.1 MB](assets/videos/bluray-menu-demo.mp4) · [Poster PNG](assets/videos/bluray-menu-poster.png)) |
 | **Audio Vivid (`AV3A`) + `orender.dll`** | [![Audio Vivid Spatial Demo](assets/videos/spatial-audio-preview.gif)](assets/videos/spatial-audio-demo.mp4) | Native `av3a_bridge.dll` + `orender.dll` spatial playback with `stats.lua` & `uosc` controls ([MP4, 0.4 MB](assets/videos/spatial-audio-demo.mp4) · [Poster PNG](assets/videos/spatial-audio-poster.png)) |
 
 ---

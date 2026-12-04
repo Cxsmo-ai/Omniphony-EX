@@ -28,6 +28,7 @@
 
 #include <string.h>
 #include <assert.h>
+#include <stdatomic.h>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -124,7 +125,12 @@ struct bluray_priv_s {
     bool overlay_dirty;
     bool overlay_visible;
     bool menu_active;
-    bool flush_pending;
+    atomic_bool flush_pending;
+    atomic_uint_fast64_t playlist_gen;
+    uint8_t *pending_buf;
+    int pending_cap;
+    int pending_len;
+    int pending_off;
     int ov_change_id;
 
     struct mp_bluray_opts *opts;
@@ -385,6 +391,7 @@ static void bluray_stream_close(stream_t *s)
     if (priv->iso_stream)
         free_stream(priv->iso_stream);
     free(priv->cache);
+    free(priv->pending_buf);
     for (int i = 0; i < 4; i++)
         free(priv->argb_buf.buf[i]);
     mp_mutex_destroy(&priv->io_lock);
@@ -396,21 +403,22 @@ static void handle_event(stream_t *s, const BD_EVENT *ev)
     struct bluray_priv_s *b = s->priv;
     switch (ev->event) {
     case BD_EVENT_MENU:
+        MP_VERBOSE(s, "BD_EVENT_MENU: %u\n", ev->param);
         b->menu_active = ev->param != 0;
         break;
     case BD_EVENT_STILL:
+        MP_VERBOSE(s, "BD_EVENT_STILL: %u\n", ev->param);
         break;
     case BD_EVENT_STILL_TIME:
         bd_read_skip_still(b->bd);
         break;
     case BD_EVENT_END_OF_TITLE:
+        MP_VERBOSE(s, "BD_EVENT_END_OF_TITLE\n");
         break;
     case BD_EVENT_PLAYLIST:
-        if (b->current_playlist != (int)ev->param) {
-            mp_mutex_lock(&b->ov_lock);
-            b->flush_pending = true;
-            mp_mutex_unlock(&b->ov_lock);
-        }
+        MP_VERBOSE(s, "BD_EVENT_PLAYLIST: %d -> %u\n", b->current_playlist, ev->param);
+        if (b->current_playlist != -1 && b->current_playlist != (int)ev->param)
+            atomic_fetch_add(&b->playlist_gen, 1);
         b->current_playlist = ev->param;
         b->current_title = bd_get_current_title(b->bd);
         if (b->title_info)
@@ -421,11 +429,8 @@ static void handle_event(stream_t *s, const BD_EVENT *ev)
     case BD_EVENT_TITLE: {
         int new_title = (ev->param == BLURAY_TITLE_FIRST_PLAY)
                         ? (int)bd_get_current_title(b->bd) : (int)ev->param;
-        if (b->current_title != new_title) {
-            mp_mutex_lock(&b->ov_lock);
-            b->flush_pending = true;
-            mp_mutex_unlock(&b->ov_lock);
-        }
+        MP_VERBOSE(s, "BD_EVENT_TITLE: %d -> %d (param=%u)\n",
+                   b->current_title, new_title, ev->param);
         b->current_title = new_title;
         if (b->title_info) {
             bd_free_title_info(b->title_info);
@@ -456,13 +461,43 @@ static void handle_event(stream_t *s, const BD_EVENT *ev)
 static int bluray_stream_fill_buffer(stream_t *s, void *buf, int len)
 {
     struct bluray_priv_s *b = s->priv;
+    if (b->pending_off < b->pending_len) {
+        int avail = b->pending_len - b->pending_off;
+        int n = MPMIN(len, avail);
+        memcpy(buf, b->pending_buf + b->pending_off, n);
+        b->pending_off += n;
+        if (b->pending_off >= b->pending_len) {
+            b->pending_off = 0;
+            b->pending_len = 0;
+        }
+        return n;
+    }
+
     BD_EVENT event = {0};
     for (int tries = 0; tries < 250; tries++) {
+        uint64_t gen_before = atomic_load(&b->playlist_gen);
         int r = bd_read_ext(b->bd, buf, len, &event);
         if (event.event)
             handle_event(s, &event);
         while (bd_get_event(b->bd, &event))
             handle_event(s, &event);
+        if (atomic_load(&b->playlist_gen) != gen_before) {
+            if (r > 0) {
+                if (r > b->pending_cap) {
+                    uint8_t *nb = realloc(b->pending_buf, (size_t)r);
+                    if (nb) {
+                        b->pending_buf = nb;
+                        b->pending_cap = r;
+                    }
+                }
+                if (b->pending_buf && b->pending_cap >= r) {
+                    memcpy(b->pending_buf, buf, (size_t)r);
+                    b->pending_len = r;
+                    b->pending_off = 0;
+                }
+            }
+            return 0;
+        }
         if (r > 0)
             return r;
         if (r < 0)
@@ -647,9 +682,7 @@ static int bluray_stream_control(stream_t *s, int cmd, void *arg)
             uint64_t tsz = bd_get_title_size(b->bd);
             if (tsz > 262144) {
                 bd_seek(b->bd, tsz - 262144);
-                mp_mutex_lock(&b->ov_lock);
-                b->flush_pending = true;
-                mp_mutex_unlock(&b->ov_lock);
+                atomic_store(&b->flush_pending, true);
             }
         }
         else if (!strcmp(a, "mouse-move"))
@@ -699,11 +732,11 @@ static int bluray_stream_control(stream_t *s, int cmd, void *arg)
         return STREAM_OK;
     }
     case STREAM_CTRL_CHECK_DISC_FLUSH: {
-        mp_mutex_lock(&b->ov_lock);
-        bool pending = b->flush_pending;
-        b->flush_pending = false;
-        mp_mutex_unlock(&b->ov_lock);
-        *(int *)arg = pending ? 1 : 0;
+        *(int *)arg = atomic_exchange(&b->flush_pending, false) ? 1 : 0;
+        return STREAM_OK;
+    }
+    case STREAM_CTRL_GET_DISC_GENERATION: {
+        *(uint64_t *)arg = atomic_load(&b->playlist_gen);
         return STREAM_OK;
     }
     default:
@@ -901,6 +934,7 @@ static int bluray_stream_open_internal(stream_t *s)
     // these should be set before any callback
     b->current_angle = -1;
     b->current_title = -1;
+    b->current_playlist = -1;
 
     // initialize libbluray event queue
     bd_get_event(bd, NULL);

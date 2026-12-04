@@ -996,6 +996,8 @@ mp.add_hook("on_load", 30, function()
         mp.set_property("bluray-device", iso_fetch_url)
         mp.set_property("dvd-device", iso_fetch_url)
         mp.set_property("file-local-options/ad", "lavc")
+        mp.set_property("file-local-options/demuxer-readahead-secs", "2")
+        mp.set_property("file-local-options/demuxer-max-bytes", "32MiB")
         mp.set_property("stream-open-filename", "bd://menu")
         return
     end

@@ -98,6 +98,7 @@ enum stream_ctrl {
     STREAM_CTRL_GET_DISC_OVERLAY,
     STREAM_CTRL_GET_DISC_MENU_ACTIVE,
     STREAM_CTRL_CHECK_DISC_FLUSH,
+    STREAM_CTRL_GET_DISC_GENERATION,
 };
 
 struct mp_disc_nav_cmd {

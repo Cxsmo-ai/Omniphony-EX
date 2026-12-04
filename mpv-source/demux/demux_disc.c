@@ -45,6 +45,9 @@ struct priv {
     bool seek_reinit;   // needs reinit after seek
 
     bool is_dvd, is_cdda;
+    uint64_t slave_gen;
+    struct demuxer **retired_slaves;
+    int num_retired;
 };
 
 // If the timestamp difference between subsequent packets is this big, assume
@@ -55,6 +58,15 @@ struct priv {
 static void reselect_streams(demuxer_t *demuxer)
 {
     struct priv *p = demuxer->priv;
+    bool any_sel = false;
+    for (int n = 0; n < p->num_streams; n++) {
+        if (p->streams[n] && demux_stream_is_selected(p->streams[n])) {
+            any_sel = true;
+            break;
+        }
+    }
+    if (!any_sel)
+        return;
     int num_slave = demux_get_num_stream(p->slave);
     for (int n = 0; n < MPMIN(num_slave, p->num_streams); n++) {
         if (p->streams[n]) {
@@ -201,11 +213,58 @@ static void reset_pts(demuxer_t *demuxer)
     p->seek_reinit = false;
 }
 
+static struct demuxer *open_disc_slave(demuxer_t *demuxer)
+{
+    struct priv *p = demuxer->priv;
+    struct demuxer_params params = {
+        .force_format = p->is_cdda ? "+rawaudio" : "+lavf",
+        .external_stream = demuxer->stream,
+        .stream_flags = demuxer->stream_origin,
+        .depth = demuxer->depth + 1,
+    };
+    return demux_open_url("-", &params, demuxer->cancel, demuxer->global);
+}
+
+static bool handle_playlist_transition(demuxer_t *demuxer, uint64_t new_gen)
+{
+    struct priv *p = demuxer->priv;
+    MP_VERBOSE(demuxer, "Playlist transition (gen %" PRIu64 " -> %" PRIu64 "), reopening slave demuxer\n",
+               p->slave_gen, new_gen);
+    if (p->slave) {
+        MP_TARRAY_APPEND(p, p->retired_slaves, p->num_retired, p->slave);
+        p->slave = NULL;
+    }
+    stream_drop_buffers(demuxer->stream);
+    reset_pts(demuxer);
+    struct demuxer *next = open_disc_slave(demuxer);
+    if (!next)
+        return false;
+    p->slave = next;
+    p->slave_gen = new_gen;
+    talloc_free(p->streams);
+    p->streams = NULL;
+    p->num_streams = 0;
+    add_streams(demuxer);
+    return true;
+}
+
 static bool d_read_packet(struct demuxer *demuxer, struct demux_packet **out_pkt)
 {
     struct priv *p = demuxer->priv;
 
+    uint64_t gen_before = p->slave_gen;
+    stream_control(demuxer->stream, STREAM_CTRL_GET_DISC_GENERATION, &gen_before);
+    if (gen_before != p->slave_gen)
+        return handle_playlist_transition(demuxer, gen_before);
+
     struct demux_packet *pkt = demux_read_any_packet(p->slave);
+
+    uint64_t gen_after = p->slave_gen;
+    stream_control(demuxer->stream, STREAM_CTRL_GET_DISC_GENERATION, &gen_after);
+    if (gen_after != p->slave_gen) {
+        talloc_free(pkt);
+        return handle_playlist_transition(demuxer, gen_after);
+    }
     if (!pkt)
         return false;
 
@@ -347,7 +406,8 @@ static int d_open(demuxer_t *demuxer, enum demux_check check)
     stream_read_peek(demuxer->stream, &(char){0}, 1);
     reset_pts(demuxer);
 
-    p->slave = demux_open_url("-", &params, demuxer->cancel, demuxer->global);
+    stream_control(demuxer->stream, STREAM_CTRL_GET_DISC_GENERATION, &p->slave_gen);
+    p->slave = open_disc_slave(demuxer);
     if (!p->slave)
         return -1;
 
@@ -373,7 +433,10 @@ static int d_open(demuxer_t *demuxer, enum demux_check check)
 static void d_close(demuxer_t *demuxer)
 {
     struct priv *p = demuxer->priv;
-    demux_free(p->slave);
+    if (p->slave)
+        demux_free(p->slave);
+    for (int i = 0; i < p->num_retired; i++)
+        demux_free(p->retired_slaves[i]);
 }
 
 const demuxer_desc_t demuxer_desc_disc = {
