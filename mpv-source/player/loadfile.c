@@ -339,7 +339,8 @@ void update_demuxer_properties(struct MPContext *mpctx)
                 reset_playback_state(mpctx);
             }
         }
-        if (mpctx->opts->stream_auto_sel &&
+        if (mpctx->playback_initialized &&
+            mpctx->opts->stream_auto_sel &&
             mpctx->opts->stream_id[0][STREAM_AUDIO] == -1 &&
             (!mpctx->current_track[0][STREAM_AUDIO] ||
              mpctx->audio_status == STATUS_EOF))
