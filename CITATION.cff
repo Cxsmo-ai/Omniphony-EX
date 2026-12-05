@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 title: "Omniphony-EX"
-message: "If you use Omniphony-EX or its extra spatial audio decoders (av3a_bridge, mpegh_bridge) and mpv disc/spatial extensions, please cite Cxsmo-ai as below."
+message: "If you use Omniphony-EX or its extra spatial audio decoders (av3a_bridge, mpegh_bridge, AC-4 / AC-4 IMS adapter integration) and mpv disc/spatial extensions, please cite Cxsmo-ai as below."
 type: software
 authors:
   - alias: Cxsmo-ai
@@ -12,13 +12,14 @@ version: "1.3.0"
 date-released: "2026-12-04"
 abstract: >-
   Omniphony-EX extends Omniphony and mpv with original spatial audio decoder
-  bridges (av3a_bridge for AVS3-P3 / Audio Vivid and mpegh_bridge for Sony
-  360 Reality Audio / MPEG-H 3D Audio), in-process orender integration, native
-  HTTPS/local DVD and Blu-ray BD-J ISO menu playback, and D3D11VA hardware
-  decoding.
+  bridges and integrations (av3a_bridge for AVS3-P3 / Audio Vivid, mpegh_bridge
+  for Sony 360 Reality Audio / MPEG-H 3D Audio, and OxideAV AC-4 / AC-4 IMS
+  in-process decoding), in-process orender integration, native HTTPS/local DVD
+  and Blu-ray BD-J ISO menu playback, and D3D11VA hardware decoding.
 keywords:
   - spatial-audio
   - dolby-atmos
+  - ac-4
   - mpeg-h
   - audio-vivid
   - avs3a

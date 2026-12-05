@@ -27,18 +27,23 @@ authored and integrated by Cxsmo-ai in Omniphony-EX:
      unrendered channel beds, OAM dynamic objects, and HOA metadata via
      `ittiam-systems/libmpegh`.
 
-3. mpv Spatial Audio, Container & Disc Menu Extensions (`mpv-source/`)
+3. Dolby AC-4 / AC-4 IMS Decoder & Adapter Integration (`runtime/oxideav-ac4/`, `ad_orender.c`)
+   - In-process `AC-4` and `AC-4 IMS` decoding via `omnifusion_ac4_adapter.dll`
+     (`OxideAV` AC-4 adapter v0.1.71), `ad_orender.c` / `orender` bridge routing,
+     and `AC-4` / `AC-4 IMS` format detection and UI badges.
+
+4. mpv Spatial Audio, Container & Disc Menu Extensions (`mpv-source/`)
    - `audio/decode/ad_orender.c` and `common/orender_*`: in-process spatial
      audio rendering integration with `orender.dll` and live Omniphony Studio
      OSC control.
    - `demux/demux_lavf.c` & `filters/f_decoder_wrapper.c`: routing for MPEG-H
      3D Audio (`mhm1`/`mhm2`/`mha1`/`mha2`, `0x2D`/`0x2E`), Audio Vivid (`0xD5`),
-     and Auro-3D PCM/FLAC carriers.
+     AC-4 / AC-4 IMS, and Auro-3D PCM/FLAC carriers.
    - `demux/demux_disc.c`, `stream/`, & `player/loadfile.c`: native HTTPS/local
      DVD ISO and UDF 2.50 Blu-ray BD-J interactive menu bridge, playlist reopen
      handling, and TrueHD/MPEG-TS track selection fixes.
 
-4. Player Configuration, Format Logos & UI Integration (`runtime/mpv/portable_config/`)
+5. Player Configuration, Format Logos & UI Integration (`runtime/mpv/portable_config/`)
    - Yaozhi English `uosc` layout, Dolby Vision / HDR / HDR-to-SDR scripts,
      format badge overlays, Blu-ray/DVD menu scripts, and IPTV/EPG support.
 
@@ -60,9 +65,10 @@ following Additional Terms apply to all Cxsmo-ai contributions in Omniphony-EX:
 - Section 7(c) — Prohibition of Origin Misrepresentation & Marking of Changes:
   You must not misrepresent the origin of `Omniphony-EX` or its extra decoders
   and extensions (including stripping Cxsmo-ai authorship or attributing
-  `av3a_bridge`, `mpegh_bridge`, or the `mpv-source` spatial/disc extensions to
-  upstream `mgth/Omniphony`). Modified versions must be marked in reasonable
-  ways as different from the original Cxsmo-ai/Omniphony-EX release.
+  `av3a_bridge`, `mpegh_bridge`, the AC-4 / AC-4 IMS adapter integration, or
+  the `mpv-source` spatial/disc extensions to upstream `mgth/Omniphony`).
+  Modified versions must be marked in reasonable ways as different from the
+  original Cxsmo-ai/Omniphony-EX release.
 
 - Section 7(d) — Publicity Restriction:
   Neither the name `Cxsmo-ai` nor the names of Omniphony-EX contributors may be

@@ -219,7 +219,8 @@ Upstream [Omniphony](https://github.com/mgth/Omniphony) does **not** include the
 
 - **`av3a_bridge` (`av3a_bridge.dll`)** — AVS3-P3 / Audio Vivid + T/UWA 009.2-2-2025 `0xD5`/AVSA TS & DASH LL bridge (built on MIT-licensed `avs3a-rust` by `1254qwer`).
 - **`mpegh_bridge` (`mpegh_bridge.dll`)** — Sony 360 Reality Audio / MPEG-H 3D Audio (`mhm1`/`mhm2`/`mha1`/`mha2`, MPEG-TS `0x2D`/`0x2E`) external-rendering bridge on `ittiam-systems/libmpegh`.
-- **`mpv-source` Spatial & Disc Extensions** — `ad_orender.c`, MPEG-H/AV3A/Auro-3D container routing (`demux_lavf.c`, `f_decoder_wrapper.c`), HTTPS/local DVD & UDF 2.50 Blu-ray BD-J ISO menu bridge (`demux_disc.c`), and `portable_config/` UI/HDR/disc scripts.
+- **`oxideav-ac4` (`omnifusion_ac4_adapter.dll`)** — In-process Dolby `AC-4` / `AC-4 IMS` decoder adapter, `ad_orender.c` routing, and format badge integration.
+- **`mpv-source` Spatial & Disc Extensions** — `ad_orender.c`, MPEG-H/AV3A/AC-4/Auro-3D container routing (`demux_lavf.c`, `f_decoder_wrapper.c`), HTTPS/local DVD & UDF 2.50 Blu-ray BD-J ISO menu bridge (`demux_disc.c`), and `portable_config/` UI/HDR/disc scripts.
 
 Per **GPLv3 Section 7(b) and 7(c)** (detailed in [`NOTICE`](NOTICE)), any fork, redistribution, or binary bundle **must preserve** `NOTICE`, `THIRD-PARTY-NOTICES.md`, `CITATION.cff`, and attribution crediting **Cxsmo-ai** (`https://github.com/Cxsmo-ai/Omniphony-EX`), and **must not** misrepresent the origin of these extra decoders/extensions or strip `Cxsmo-ai` authorship.
 
