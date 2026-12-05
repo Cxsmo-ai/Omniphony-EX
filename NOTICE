@@ -1,0 +1,83 @@
+Omniphony-EX
+Copyright (c) 2026 Cxsmo-ai
+Repository: https://github.com/Cxsmo-ai/Omniphony-EX
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License, version 3 (GPL-3.0-only), as
+published by the Free Software Foundation and included in the root `LICENSE`
+file, together with the permissible Additional Terms under GPLv3 Section 7 below.
+
+================================================================================
+ORIGINAL WORK & EXTRA DECODERS BY CXSMO-AI
+================================================================================
+
+Upstream Omniphony (https://github.com/mgth/Omniphony) does not include the
+following decoders, bridge plugins, player extensions, or UI/disc integrations
+authored and integrated by Cxsmo-ai in Omniphony-EX:
+
+1. Audio Vivid (AVS3-P3) Decoder Bridge (`av3a_bridge/`, `av3a_bridge.dll`)
+   - Native `bridge_api 0.8.0` plugin for AVS3-P3 / Audio Vivid (`AV3A`),
+     including T/UWA 009.2-2-2025 `0xD5`/AVSA MPEG-TS and DASH Low-Latency
+     support, built on the MIT-licensed `avs3a-rust` decoder core
+     (Copyright (c) 2026 1254qwer).
+
+2. Sony 360 Reality Audio / MPEG-H 3D Audio Bridge (`mpegh_bridge/`, `mpegh_bridge.dll`)
+   - Native `bridge_api 0.8.0` external-rendering plugin for MPEG-H 3D Audio
+     (`mhm1`/`mhm2`/`mha1`/`mha2` MHAS and MPEG-TS `0x2D`/`0x2E`), emitting
+     unrendered channel beds, OAM dynamic objects, and HOA metadata via
+     `ittiam-systems/libmpegh`.
+
+3. mpv Spatial Audio, Container & Disc Menu Extensions (`mpv-source/`)
+   - `audio/decode/ad_orender.c` and `common/orender_*`: in-process spatial
+     audio rendering integration with `orender.dll` and live Omniphony Studio
+     OSC control.
+   - `demux/demux_lavf.c` & `filters/f_decoder_wrapper.c`: routing for MPEG-H
+     3D Audio (`mhm1`/`mhm2`/`mha1`/`mha2`, `0x2D`/`0x2E`), Audio Vivid (`0xD5`),
+     and Auro-3D PCM/FLAC carriers.
+   - `demux/demux_disc.c`, `stream/`, & `player/loadfile.c`: native HTTPS/local
+     DVD ISO and UDF 2.50 Blu-ray BD-J interactive menu bridge, playlist reopen
+     handling, and TrueHD/MPEG-TS track selection fixes.
+
+4. Player Configuration, Format Logos & UI Integration (`runtime/mpv/portable_config/`)
+   - Yaozhi English `uosc` layout, Dolby Vision / HDR / HDR-to-SDR scripts,
+     format badge overlays, Blu-ray/DVD menu scripts, and IPTV/EPG support.
+
+================================================================================
+GPLv3 SECTION 7 ADDITIONAL TERMS (ATTRIBUTION & ORIGIN PROTECTION)
+================================================================================
+
+Pursuant to Section 7 of the GNU General Public License, version 3, the
+following Additional Terms apply to all Cxsmo-ai contributions in Omniphony-EX:
+
+- Section 7(b) — Preservation of Legal Notices & Author Attributions:
+  You must preserve this `NOTICE` file, `THIRD-PARTY-NOTICES.md`, `CITATION.cff`,
+  all `Copyright (c) 2026 Cxsmo-ai` notices, and explicit attribution crediting
+  Cxsmo-ai (https://github.com/Cxsmo-ai/Omniphony-EX) for the extra decoders
+  and extensions listed above in all source distributions, binary releases,
+  derivative works, and any Appropriate Legal Notices (such as CLI `--version`
+  banners, About/Credits dialogs, or bundled release documentation).
+
+- Section 7(c) — Prohibition of Origin Misrepresentation & Marking of Changes:
+  You must not misrepresent the origin of `Omniphony-EX` or its extra decoders
+  and extensions (including stripping Cxsmo-ai authorship or attributing
+  `av3a_bridge`, `mpegh_bridge`, or the `mpv-source` spatial/disc extensions to
+  upstream `mgth/Omniphony`). Modified versions must be marked in reasonable
+  ways as different from the original Cxsmo-ai/Omniphony-EX release.
+
+- Section 7(d) — Publicity Restriction:
+  Neither the name `Cxsmo-ai` nor the names of Omniphony-EX contributors may be
+  used to endorse or promote products derived from this software without prior
+  written permission.
+
+- Section 7(e) — Trademarks:
+  This license does not grant rights under trademark law to use the trade
+  names, trademarks, or service marks of `Cxsmo-ai` or `Omniphony-EX`.
+
+================================================================================
+CITATION
+================================================================================
+
+If you use, benchmark, demonstrate, or build upon `Omniphony-EX` or its extra
+decoders (`av3a_bridge`, `mpegh_bridge`, or `mpv` spatial/disc extensions) in
+software, videos, benchmarks, or publications, please cite `Cxsmo-ai/Omniphony-EX`
+as specified in `CITATION.cff`.

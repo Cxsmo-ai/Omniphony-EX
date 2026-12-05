@@ -3,7 +3,10 @@ name = "av3a-bridge"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Omniphony bridge_api 0.7.0 plugin for AVS3-P3 / Audio Vivid (AV3A)"
+authors = ["Cxsmo-ai"]
+license = "GPL-3.0-only"
+repository = "https://github.com/Cxsmo-ai/Omniphony-EX"
+description = "Omniphony bridge_api 0.8.0 plugin for AVS3-P3 / Audio Vivid (AV3A) by Cxsmo-ai"
 
 [lib]
 name = "av3a_bridge"

@@ -3,7 +3,10 @@ name = "mpegh_bridge"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Omniphony bridge_api 0.8.0 plugin for Sony 360 Reality Audio / MPEG-H 3D Audio"
+authors = ["Cxsmo-ai"]
+license = "GPL-3.0-only"
+repository = "https://github.com/Cxsmo-ai/Omniphony-EX"
+description = "Omniphony bridge_api 0.8.0 plugin for Sony 360 Reality Audio / MPEG-H 3D Audio by Cxsmo-ai"
 
 [lib]
 name = "mpegh_bridge"

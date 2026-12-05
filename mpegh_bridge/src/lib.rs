@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Cxsmo-ai (https://github.com/Cxsmo-ai/Omniphony-EX)
+// Subject to GPL-3.0-only and the GPLv3 Section 7(b)-(e) attribution and
+// origin-preservation terms in the root `NOTICE` file.
+
 //! Omniphony `bridge_api` 0.8.0 plugin for Sony 360 Reality Audio / MPEG-H 3D Audio.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
