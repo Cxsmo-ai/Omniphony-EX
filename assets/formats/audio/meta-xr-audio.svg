@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 312 128" width="312" height="128" role="img" aria-labelledby="title-meta-xr-audio">
+  <title id="title-meta-xr-audio">Meta XR Audio SDK — SOFA HRTF</title>
+  <defs>
+    <linearGradient id="rim-meta-xr" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0064E0" />
+      <stop offset="35%" stop-color="#0099FF" />
+      <stop offset="70%" stop-color="#28E094" />
+      <stop offset="100%" stop-color="#818CF8" />
+    </linearGradient>
+    <linearGradient id="bg-meta-xr" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0D1119" />
+      <stop offset="100%" stop-color="#06080D" />
+    </linearGradient>
+    <linearGradient id="meta-blue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0082FB" />
+      <stop offset="100%" stop-color="#0064E0" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="308" height="124" rx="16" fill="url(#bg-meta-xr)" stroke="url(#rim-meta-xr)" stroke-width="3.2" />
+
+  <!-- Meta Infinity Emblem (top-left, matching Meta XR Audio SDK card) -->
+  <g transform="translate(20, 18) scale(0.62)" fill="none" stroke="url(#meta-blue)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12,24 C4,24 2,17 2,12 C2,6 7,2 12,2 C18,2 22,7.5 27,14 C32,20.5 36,24 42,24 C47,24 52,19.5 52,13 C52,6.5 47,2 42,2 C36,2 32,7.5 27,14 C22,20.5 18,24 12,24 Z"/>
+  </g>
+
+  <!-- Meta XR Audio SDK Headphones Emblem (centered-left) -->
+  <g transform="translate(46, 36)">
+    <!-- Headband arc -->
+    <path d="M14,28 C14,10 54,10 54,28" fill="none" stroke="#94A3B8" stroke-width="5.5" stroke-linecap="round"/>
+    <!-- Outer earcup caps -->
+    <rect x="8" y="31" width="6.5" height="17" rx="3" fill="#94A3B8"/>
+    <rect x="53.5" y="31" width="6.5" height="17" rx="3" fill="#94A3B8"/>
+    <!-- Bright Meta Blue Earpads -->
+    <rect x="16.5" y="26" width="12" height="27" rx="6" fill="url(#meta-blue)"/>
+    <rect x="39.5" y="26" width="12" height="27" rx="6" fill="url(#meta-blue)"/>
+  </g>
+
+  <!-- Text -->
+  <text x="122" y="60" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="23" font-weight="700" letter-spacing="0.3">Meta XR Audio</text>
+  <text x="122" y="86" fill="#0099FF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" letter-spacing="1.2">SDK · SOFA HRTF</text>
+</svg>
