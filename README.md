@@ -46,47 +46,47 @@ All bridges implement **`bridge_api 0.8.0`**, co-load cleanly in `orender.dll` (
 **Spatial & Immersive Audio**
 
 <p>
-  <img src="assets/formats/audio/audio-vivid.svg" alt="Audio Vivid" height="28" />
-  <img src="assets/formats/audio/mpeg-h.svg" alt="MPEG-H Audio" height="28" />
-  <img src="assets/formats/audio/ac4.svg" alt="Dolby AC-4" height="28" />
-  <img src="assets/formats/audio/dolby-atmos.svg" alt="Dolby Atmos" height="28" />
-  <img src="assets/formats/audio/dolby-truehd.svg" alt="Dolby TrueHD" height="28" />
-  <img src="assets/formats/audio/dolby-digital-plus.svg" alt="Dolby Digital Plus" height="28" />
-  <img src="assets/formats/audio/dolby-digital.svg" alt="Dolby Digital" height="28" />
-  <img src="assets/formats/audio/auro-3d.svg" alt="Auro-3D" height="28" />
-  <img src="assets/formats/audio/dts-x.svg" alt="DTS:X" height="28" />
-  <img src="assets/formats/audio/dts-hd-ma.svg" alt="DTS-HD MA" height="28" />
-  <img src="assets/formats/audio/dts-hd-hra.svg" alt="DTS-HD HRA" height="28" />
-  <img src="assets/formats/audio/dts.svg" alt="DTS" height="28" />
-  <img src="assets/formats/audio/iamf.svg" alt="IAMF" height="28" />
+  <img src="assets/formats/audio/audio-vivid.svg" alt="Audio Vivid" height="40" />
+  <img src="assets/formats/audio/mpeg-h.svg" alt="MPEG-H Audio" height="40" />
+  <img src="assets/formats/audio/ac4.svg" alt="Dolby AC-4" height="40" />
+  <img src="assets/formats/audio/dolby-atmos.svg" alt="Dolby Atmos" height="40" />
+  <img src="assets/formats/audio/dolby-truehd.svg" alt="Dolby TrueHD" height="40" />
+  <img src="assets/formats/audio/dolby-digital-plus.svg" alt="Dolby Digital Plus" height="40" />
+  <img src="assets/formats/audio/dolby-digital.svg" alt="Dolby Digital" height="40" />
+  <img src="assets/formats/audio/auro-3d.svg" alt="Auro-3D" height="40" />
+  <img src="assets/formats/audio/dts-x.svg" alt="DTS:X" height="40" />
+  <img src="assets/formats/audio/dts-hd-ma.svg" alt="DTS-HD MA" height="40" />
+  <img src="assets/formats/audio/dts-hd-hra.svg" alt="DTS-HD HRA" height="40" />
+  <img src="assets/formats/audio/dts.svg" alt="DTS" height="40" />
+  <img src="assets/formats/audio/iamf.svg" alt="IAMF" height="40" />
 </p>
 
 **Lossless & Standard Audio**
 
 <p>
-  <img src="assets/formats/audio/flac.svg" alt="FLAC" height="26" />
-  <img src="assets/formats/audio/alac.svg" alt="ALAC" height="26" />
-  <img src="assets/formats/audio/pcm.svg" alt="LPCM" height="26" />
-  <img src="assets/formats/audio/mlp.svg" alt="MLP" height="26" />
-  <img src="assets/formats/audio/ape.svg" alt="APE" height="26" />
-  <img src="assets/formats/audio/wavpack.svg" alt="WavPack" height="26" />
-  <img src="assets/formats/audio/opus.svg" alt="Opus" height="26" />
-  <img src="assets/formats/audio/aac.svg" alt="AAC" height="26" />
-  <img src="assets/formats/audio/vorbis.svg" alt="Vorbis" height="26" />
-  <img src="assets/formats/audio/mp3.svg" alt="MP3" height="26" />
-  <img src="assets/formats/audio/wma.svg" alt="WMA" height="26" />
-  <img src="assets/formats/audio/dra.svg" alt="DRA" height="26" />
+  <img src="assets/formats/audio/flac.svg" alt="FLAC" height="36" />
+  <img src="assets/formats/audio/alac.svg" alt="ALAC" height="36" />
+  <img src="assets/formats/audio/pcm.svg" alt="LPCM" height="36" />
+  <img src="assets/formats/audio/mlp.svg" alt="MLP" height="36" />
+  <img src="assets/formats/audio/ape.svg" alt="APE" height="36" />
+  <img src="assets/formats/audio/wavpack.svg" alt="WavPack" height="36" />
+  <img src="assets/formats/audio/opus.svg" alt="Opus" height="36" />
+  <img src="assets/formats/audio/aac.svg" alt="AAC" height="36" />
+  <img src="assets/formats/audio/vorbis.svg" alt="Vorbis" height="36" />
+  <img src="assets/formats/audio/mp3.svg" alt="MP3" height="36" />
+  <img src="assets/formats/audio/wma.svg" alt="WMA" height="36" />
+  <img src="assets/formats/audio/dra.svg" alt="DRA" height="36" />
 </p>
 
 **Video & Dynamic Range**
 
 <p>
-  <img src="assets/formats/dynamic-range/dolby-vision.svg" alt="Dolby Vision" height="28" />
-  <img src="assets/formats/dynamic-range/hdr-vivid.svg" alt="HDR Vivid" height="28" />
-  <img src="assets/formats/dynamic-range/hdr10-plus.svg" alt="HDR10+" height="28" />
-  <img src="assets/formats/dynamic-range/hdr10.svg" alt="HDR10" height="28" />
-  <img src="assets/formats/dynamic-range/hlg.svg" alt="HLG" height="28" />
-  <img src="assets/formats/dynamic-range/sdr.svg" alt="SDR" height="28" />
+  <img src="assets/formats/dynamic-range/dolby-vision.svg" alt="Dolby Vision" height="40" />
+  <img src="assets/formats/dynamic-range/hdr-vivid.svg" alt="HDR Vivid" height="40" />
+  <img src="assets/formats/dynamic-range/hdr10-plus.svg" alt="HDR10+" height="40" />
+  <img src="assets/formats/dynamic-range/hdr10.svg" alt="HDR10" height="40" />
+  <img src="assets/formats/dynamic-range/hlg.svg" alt="HLG" height="40" />
+  <img src="assets/formats/dynamic-range/sdr.svg" alt="SDR" height="40" />
 </p>
 
 | Format Family | Codecs & Layouts Supported | Bridge / Decoder |
