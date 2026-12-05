@@ -1,0 +1,179 @@
+# 15.1.12 Virtual Cinema immersive speaker layout (28 channels: 15 ear + LFE + 12 height)
+# Compatible with IAMMPS / Tryptify 15.1.12 virtual cinema layouts.
+
+speakers:
+  # Ear-level front & screen channels
+  - name: "FL"
+    coord_mode: "cartesian"
+    x: -1.0
+    y: 1.0
+    z: 0.0
+    spatialize: true
+  - name: "FLc"
+    coord_mode: "cartesian"
+    x: -0.5
+    y: 1.0
+    z: 0.0
+    spatialize: true
+  - name: "C"
+    coord_mode: "cartesian"
+    x: 0.0
+    y: 1.0
+    z: 0.0
+    spatialize: true
+  - name: "FRc"
+    coord_mode: "cartesian"
+    x: 0.5
+    y: 1.0
+    z: 0.0
+    spatialize: true
+  - name: "FR"
+    coord_mode: "cartesian"
+    x: 1.0
+    y: 1.0
+    z: 0.0
+    spatialize: true
+  - name: "LFE"
+    coord_mode: "cartesian"
+    x: 1.0
+    y: 1.0
+    z: -0.5
+    spatialize: false
+
+  # Wides & sides
+  - name: "FWL"
+    coord_mode: "cartesian"
+    x: -1.0
+    y: 0.55
+    z: 0.0
+    spatialize: true
+  - name: "FWR"
+    coord_mode: "cartesian"
+    x: 1.0
+    y: 0.55
+    z: 0.0
+    spatialize: true
+  - name: "SL"
+    coord_mode: "cartesian"
+    x: -1.0
+    y: 0.1
+    z: 0.0
+    spatialize: true
+  - name: "SR"
+    coord_mode: "cartesian"
+    x: 1.0
+    y: 0.1
+    z: 0.0
+    spatialize: true
+  - name: "SBL"
+    coord_mode: "cartesian"
+    x: -1.0
+    y: -0.45
+    z: 0.0
+    spatialize: true
+  - name: "SBR"
+    coord_mode: "cartesian"
+    x: 1.0
+    y: -0.45
+    z: 0.0
+    spatialize: true
+
+  # Rear surrounds
+  - name: "BL"
+    coord_mode: "cartesian"
+    x: -1.0
+    y: -1.0
+    z: 0.0
+    spatialize: true
+  - name: "BLc"
+    coord_mode: "cartesian"
+    x: -0.45
+    y: -1.0
+    z: 0.0
+    spatialize: true
+  - name: "BRc"
+    coord_mode: "cartesian"
+    x: 0.45
+    y: -1.0
+    z: 0.0
+    spatialize: true
+  - name: "BR"
+    coord_mode: "cartesian"
+    x: 1.0
+    y: -1.0
+    z: 0.0
+    spatialize: true
+
+  # Height layer (12 speakers: front, wide, side, rear, and top center)
+  - name: "TFL"
+    coord_mode: "cartesian"
+    x: -1.0
+    y: 1.0
+    z: 1.0
+    spatialize: true
+  - name: "TFC"
+    coord_mode: "cartesian"
+    x: 0.0
+    y: 1.0
+    z: 1.0
+    spatialize: true
+  - name: "TFR"
+    coord_mode: "cartesian"
+    x: 1.0
+    y: 1.0
+    z: 1.0
+    spatialize: true
+  - name: "TFWL"
+    coord_mode: "cartesian"
+    x: -1.0
+    y: 0.5
+    z: 1.0
+    spatialize: true
+  - name: "TFWR"
+    coord_mode: "cartesian"
+    x: 1.0
+    y: 0.5
+    z: 1.0
+    spatialize: true
+  - name: "TSL"
+    coord_mode: "cartesian"
+    x: -1.0
+    y: 0.0
+    z: 1.0
+    spatialize: true
+  - name: "TC"
+    coord_mode: "cartesian"
+    x: 0.0
+    y: 0.0
+    z: 1.0
+    spatialize: true
+  - name: "TSR"
+    coord_mode: "cartesian"
+    x: 1.0
+    y: 0.0
+    z: 1.0
+    spatialize: true
+  - name: "TBL"
+    coord_mode: "cartesian"
+    x: -1.0
+    y: -1.0
+    z: 1.0
+    spatialize: true
+  - name: "TBC"
+    coord_mode: "cartesian"
+    x: 0.0
+    y: -1.0
+    z: 1.0
+    spatialize: true
+  - name: "TBR"
+    coord_mode: "cartesian"
+    x: 1.0
+    y: -1.0
+    z: 1.0
+    spatialize: true
+  - name: "VHL"
+    coord_mode: "cartesian"
+    x: 0.0
+    y: 0.55
+    z: 1.0
+    spatialize: true
