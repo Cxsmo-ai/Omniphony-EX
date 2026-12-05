@@ -3,7 +3,8 @@ name = "avs3a"
 version = "0.1.0"
 edition = "2024"
 description = "Memory-safe AVS3-P3 (AV3A) decoder foundation"
-license-file = "LICENSE.md"
+license = "MIT"
+license-file = "LICENSE"
 rust-version = "1.96"
 
 [lib]
