@@ -58,7 +58,7 @@ All bridges implement **`bridge_api 0.8.0`**, co-load cleanly in `orender.dll` (
   <img src="assets/formats/audio/dts-hd-ma.svg" alt="DTS-HD MA" height="40" />
   <img src="assets/formats/audio/dts-hd-hra.svg" alt="DTS-HD HRA" height="40" />
   <img src="assets/formats/audio/dts.svg" alt="DTS" height="40" />
-  <img src="assets/formats/audio/iamf.svg" alt="IAMF" height="40" />
+  <img src="assets/formats/audio/iamf.svg" alt="Eclipsa Audio (IAMF)" height="40" />
 </p>
 
 **Lossless & Standard Audio**

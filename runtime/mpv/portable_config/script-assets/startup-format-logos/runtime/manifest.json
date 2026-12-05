@@ -2385,6 +2385,168 @@
           }
         }
       }
+    },
+    "auro-3d": {
+      "w": 312,
+      "h": 128,
+      "intrinsic_frame": false,
+      "frame_style": "generated",
+      "mark_style": "source-color",
+      "palette": [
+        "#00E5A3",
+        "#00C2FF",
+        "#F5C451",
+        "#D98A2B"
+      ],
+      "files": {
+        "18": "logo-auro-3d-018.bgra",
+        "36": "logo-auro-3d-036.bgra",
+        "54": "logo-auro-3d-054.bgra",
+        "72": "logo-auro-3d-072.bgra",
+        "86": "logo-auro-3d-086.bgra",
+        "100": "logo-auro-3d-100.bgra"
+      },
+      "variants": {
+        "1": {
+          "w": 156,
+          "h": 64,
+          "files": {
+            "18": "logo-auro-3d-018-1x.bgra",
+            "36": "logo-auro-3d-036-1x.bgra",
+            "54": "logo-auro-3d-054-1x.bgra",
+            "72": "logo-auro-3d-072-1x.bgra",
+            "86": "logo-auro-3d-086-1x.bgra",
+            "100": "logo-auro-3d-100-1x.bgra"
+          }
+        },
+        "2": {
+          "w": 312,
+          "h": 128,
+          "files": {
+            "18": "logo-auro-3d-018.bgra",
+            "36": "logo-auro-3d-036.bgra",
+            "54": "logo-auro-3d-054.bgra",
+            "72": "logo-auro-3d-072.bgra",
+            "86": "logo-auro-3d-086.bgra",
+            "100": "logo-auro-3d-100.bgra"
+          }
+        }
+      },
+      "white_files": {
+        "18": "logo-auro-3d-white-018.bgra",
+        "36": "logo-auro-3d-white-036.bgra",
+        "54": "logo-auro-3d-white-054.bgra",
+        "72": "logo-auro-3d-white-072.bgra",
+        "86": "logo-auro-3d-white-086.bgra",
+        "100": "logo-auro-3d-white-100.bgra"
+      },
+      "white_variants": {
+        "1": {
+          "w": 156,
+          "h": 64,
+          "files": {
+            "18": "logo-auro-3d-white-018-1x.bgra",
+            "36": "logo-auro-3d-white-036-1x.bgra",
+            "54": "logo-auro-3d-white-054-1x.bgra",
+            "72": "logo-auro-3d-white-072-1x.bgra",
+            "86": "logo-auro-3d-white-086-1x.bgra",
+            "100": "logo-auro-3d-white-100-1x.bgra"
+          }
+        },
+        "2": {
+          "w": 312,
+          "h": 128,
+          "files": {
+            "18": "logo-auro-3d-white-018.bgra",
+            "36": "logo-auro-3d-white-036.bgra",
+            "54": "logo-auro-3d-white-054.bgra",
+            "72": "logo-auro-3d-white-072.bgra",
+            "86": "logo-auro-3d-white-086.bgra",
+            "100": "logo-auro-3d-white-100.bgra"
+          }
+        }
+      }
+    },
+    "iamf": {
+      "w": 312,
+      "h": 128,
+      "intrinsic_frame": false,
+      "frame_style": "generated",
+      "mark_style": "source-color",
+      "palette": [
+        "#00C9FF",
+        "#3B82F6",
+        "#7C5CFF",
+        "#B8C4D4"
+      ],
+      "files": {
+        "18": "logo-iamf-018.bgra",
+        "36": "logo-iamf-036.bgra",
+        "54": "logo-iamf-054.bgra",
+        "72": "logo-iamf-072.bgra",
+        "86": "logo-iamf-086.bgra",
+        "100": "logo-iamf-100.bgra"
+      },
+      "variants": {
+        "1": {
+          "w": 156,
+          "h": 64,
+          "files": {
+            "18": "logo-iamf-018-1x.bgra",
+            "36": "logo-iamf-036-1x.bgra",
+            "54": "logo-iamf-054-1x.bgra",
+            "72": "logo-iamf-072-1x.bgra",
+            "86": "logo-iamf-086-1x.bgra",
+            "100": "logo-iamf-100-1x.bgra"
+          }
+        },
+        "2": {
+          "w": 312,
+          "h": 128,
+          "files": {
+            "18": "logo-iamf-018.bgra",
+            "36": "logo-iamf-036.bgra",
+            "54": "logo-iamf-054.bgra",
+            "72": "logo-iamf-072.bgra",
+            "86": "logo-iamf-086.bgra",
+            "100": "logo-iamf-100.bgra"
+          }
+        }
+      },
+      "white_files": {
+        "18": "logo-iamf-white-018.bgra",
+        "36": "logo-iamf-white-036.bgra",
+        "54": "logo-iamf-white-054.bgra",
+        "72": "logo-iamf-white-072.bgra",
+        "86": "logo-iamf-white-086.bgra",
+        "100": "logo-iamf-white-100.bgra"
+      },
+      "white_variants": {
+        "1": {
+          "w": 156,
+          "h": 64,
+          "files": {
+            "18": "logo-iamf-white-018-1x.bgra",
+            "36": "logo-iamf-white-036-1x.bgra",
+            "54": "logo-iamf-white-054-1x.bgra",
+            "72": "logo-iamf-white-072-1x.bgra",
+            "86": "logo-iamf-white-086-1x.bgra",
+            "100": "logo-iamf-white-100-1x.bgra"
+          }
+        },
+        "2": {
+          "w": 312,
+          "h": 128,
+          "files": {
+            "18": "logo-iamf-white-018.bgra",
+            "36": "logo-iamf-white-036.bgra",
+            "54": "logo-iamf-white-054.bgra",
+            "72": "logo-iamf-white-072.bgra",
+            "86": "logo-iamf-white-086.bgra",
+            "100": "logo-iamf-white-100.bgra"
+          }
+        }
+      }
     }
   },
   "style": "custom-codec-marks-body-only-spectrum-sdr-line-spaced-optical-ink-balanced-native-resolution-tiered-rainbow-frame-badges"

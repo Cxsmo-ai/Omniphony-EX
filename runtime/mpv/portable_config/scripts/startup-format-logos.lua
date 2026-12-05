@@ -41,7 +41,7 @@ local o = {
     retry_count = 8,
     style = 'color',
     video_priority = 'dolby-vision,hdr-vivid,hdr10-plus,hdr10,hlg,sdr',
-    audio_priority = 'dolby-atmos,dts-x,audio-vivid,dolby-truehd,dts-hd-ma,dts-hd-hra,dolby-digital-plus,dolby-digital,dts,ac4,mpeg-h,dra,flac,alac,pcm,mlp,wavpack,ape,wma,opus,aac,vorbis,mp3',
+    audio_priority = 'dolby-atmos,dts-x,audio-vivid,auro-3d,iamf,dolby-truehd,dts-hd-ma,dts-hd-hra,dolby-digital-plus,dolby-digital,dts,ac4,mpeg-h,dra,flac,alac,pcm,mlp,wavpack,ape,wma,opus,aac,vorbis,mp3',
     asset_dir = '~~/script-assets/startup-format-logos/runtime',
     overlay_id = 50,
 }
@@ -567,6 +567,15 @@ local function detect_audio_candidates(track, include_filename)
         or contains_plain(codec_compact, 'mhm1')
         or contains_plain(codec_compact, 'mha1') then
         candidates['mpeg-h'] = true
+    end
+    if contains_plain(compact, 'auro3d')
+        or contains_plain(compact, 'auro') then
+        candidates['auro-3d'] = true
+    end
+    if contains_plain(codec_compact, 'iamf')
+        or contains_plain(compact, 'iamf')
+        or contains_plain(compact, 'eclipsa') then
+        candidates.iamf = true
     end
     if has_codec_identity(track, codec, DRA_CODEC_IDENTITIES) then
         candidates.dra = true
