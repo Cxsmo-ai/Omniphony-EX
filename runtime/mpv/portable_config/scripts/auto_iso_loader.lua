@@ -905,10 +905,170 @@ local function allow_local_strm_disc(path)
     end
 end
 
+local function u16le(s, i)
+    local a, b = s:byte(i, i + 1)
+    if not b then return 0 end
+    return a + b * 256
+end
+
+local function u32le(s, i)
+    local a, b, c, d = s:byte(i, i + 3)
+    if not d then return 0 end
+    return a + b * 256 + c * 65536 + d * 16777216
+end
+
+local function u64le(s, i)
+    local lo = u32le(s, i)
+    local hi = u32le(s, i + 4)
+    return lo + hi * 4294967296
+end
+
+local zip_tmp_seq = 0
+local function curl_range_bytes(url, start_off, end_off)
+    zip_tmp_seq = zip_tmp_seq + 1
+    local dir = os.getenv('TEMP') or os.getenv('TMP') or '.'
+    local tmp = dir .. '\\mpv_zip_' .. tostring(os.time()) .. '_' .. tostring(zip_tmp_seq) .. '.bin'
+    local res = mp.command_native({
+        name = 'subprocess',
+        args = {
+            'curl.exe', '-sL', '--max-time', '8',
+            '-r', string.format('%.0f-%.0f', start_off, end_off),
+            '-o', tmp, url,
+        },
+        playback_only = false,
+    })
+    local data = nil
+    local f = io.open(tmp, 'rb')
+    if f then
+        data = f:read('*a')
+        f:close()
+    end
+    os.remove(tmp)
+    if not res or res.status ~= 0 or not data or #data == 0 then return nil end
+    return data
+end
+
+local function resolve_remote_zip_slice(url, head_stdout)
+    local total_size = nil
+    local accept_ranges = false
+    local is_zip = url:lower():match('%.zip([?#].*)?$') ~= nil
+    for line in head_stdout:gmatch('[^\r\n]+') do
+        local cl = line:match('^[Cc]ontent%-[Ll]ength:%s*(%d+)')
+        if cl then total_size = tonumber(cl) end
+        if line:match('^[Aa]ccept%-[Rr]anges:%s*bytes') then accept_ranges = true end
+        if line:match('^[Cc]ontent%-[Tt]ype:%s*application/zip') then is_zip = true end
+        local cd = line:match('^[Cc]ontent%-[Dd]isposition:%s*(.+)$')
+        if cd and cd:lower():find('%.zip') then is_zip = true end
+    end
+    if not is_zip or not total_size or total_size < 64 or not accept_ranges then
+        return nil, nil
+    end
+
+    local tail_len = math.min(total_size, 262144)
+    local tail_start = total_size - tail_len
+    local tail = curl_range_bytes(url, tail_start, total_size - 1)
+    if not tail then return nil, nil end
+
+    -- Locate EOCD (PK\005\006) from the end
+    local eocd = nil
+    for i = #tail - 21, 1, -1 do
+        if tail:sub(i, i + 3) == 'PK\005\006' then
+            eocd = i
+            break
+        end
+    end
+    if not eocd then return nil, nil end
+
+    local entries = u16le(tail, eocd + 10)
+    local cd_size = u32le(tail, eocd + 12)
+    local cd_offset = u32le(tail, eocd + 16)
+
+    -- Check ZIP64 EOCD (PK\006\006) if 32-bit fields are 0xFFFF / 0xFFFFFFFF
+    if entries == 0xFFFF or cd_size == 0xFFFFFFFF or cd_offset == 0xFFFFFFFF then
+        local z64 = nil
+        for i = eocd - 56, 1, -1 do
+            if tail:sub(i, i + 3) == 'PK\006\006' then
+                z64 = i
+                break
+            end
+        end
+        if not z64 then return nil, nil end
+        entries = u64le(tail, z64 + 32)
+        cd_size = u64le(tail, z64 + 40)
+        cd_offset = u64le(tail, z64 + 48)
+    end
+
+    local cd_buf = tail
+    local cd_rel = cd_offset - tail_start + 1
+    if cd_rel < 1 or (cd_rel + cd_size - 1) > #tail then
+        if cd_size > 16 * 1024 * 1024 then return nil, nil end
+        cd_buf = curl_range_bytes(url, cd_offset, cd_offset + cd_size - 1)
+        if not cd_buf then return nil, nil end
+        cd_rel = 1
+    end
+
+    local best_size, best_lh, best_name = -1, nil, nil
+    local pos = cd_rel
+    for _ = 1, entries do
+        if pos + 46 > #cd_buf or cd_buf:sub(pos, pos + 3) ~= 'PK\001\002' then break end
+        local method = u16le(cd_buf, pos + 10)
+        local cs = u32le(cd_buf, pos + 20)
+        local us = u32le(cd_buf, pos + 24)
+        local fn_len = u16le(cd_buf, pos + 28)
+        local ex_len = u16le(cd_buf, pos + 30)
+        local cm_len = u16le(cd_buf, pos + 32)
+        local lh = u32le(cd_buf, pos + 42)
+        local fn = cd_buf:sub(pos + 46, pos + 45 + fn_len)
+
+        if ex_len > 0 then
+            local ex_start = pos + 46 + fn_len
+            local ex_end = ex_start + ex_len - 1
+            local ep = ex_start
+            while ep + 3 <= ex_end do
+                local eid = u16le(cd_buf, ep)
+                local esz = u16le(cd_buf, ep + 2)
+                if eid == 1 then
+                    local vp = ep + 4
+                    if us == 0xFFFFFFFF and vp + 7 <= ep + 3 + esz then
+                        us = u64le(cd_buf, vp); vp = vp + 8
+                    end
+                    if cs == 0xFFFFFFFF and vp + 7 <= ep + 3 + esz then
+                        cs = u64le(cd_buf, vp); vp = vp + 8
+                    end
+                    if lh == 0xFFFFFFFF and vp + 7 <= ep + 3 + esz then
+                        lh = u64le(cd_buf, vp); vp = vp + 8
+                    end
+                    break
+                end
+                ep = ep + 4 + esz
+            end
+        end
+
+        local lower = fn:lower()
+        if method == 0 and (lower:match('%.iso$') or lower:match('%.m2ts$')
+                or lower:match('%.mkv$') or lower:match('%.mp4$') or lower:match('%.ts$')) then
+            if us > best_size then
+                best_size, best_lh, best_name = us, lh, fn
+            end
+        end
+        pos = pos + 46 + fn_len + ex_len + cm_len
+    end
+
+    if not best_lh or best_size <= 0 then return nil, nil end
+    local lfh = curl_range_bytes(url, best_lh, best_lh + 63)
+    if not lfh or #lfh < 30 or lfh:sub(1, 4) ~= 'PK\003\004' then return nil, nil end
+    local l_fn = u16le(lfh, 27)
+    local l_ex = u16le(lfh, 29)
+    local data_start = best_lh + 30 + l_fn + l_ex
+    local data_end = data_start + best_size
+    local slice_url = string.format('slice://%.0f-%.0f@%s', data_start, data_end, url)
+    return slice_url, best_name
+end
+
 local function probe_remote_iso_filename(url)
-    if type(url) ~= 'string' or not url:lower():match('^https?://') then return nil end
+    if type(url) ~= 'string' or not url:lower():match('^https?://') then return nil, nil end
     if url:match('^https?://127%.0%.0%.1[:/]') or url:match('^https?://localhost[:/]') then
-        return nil
+        return nil, nil
     end
     local res = mp.command_native({
         name = 'subprocess',
@@ -916,7 +1076,7 @@ local function probe_remote_iso_filename(url)
         args = {'curl.exe', '-sI', '-L', '--max-time', '4', url},
         playback_only = false,
     })
-    if not res or res.status ~= 0 or not res.stdout then return nil end
+    if not res or res.status ~= 0 or not res.stdout then return nil, nil end
     for line in res.stdout:gmatch('[^\r\n]+') do
         local cd = line:match('^[Cc]ontent%-[Dd]isposition:%s*(.+)$')
         if cd then
@@ -925,11 +1085,15 @@ local function probe_remote_iso_filename(url)
                 or cd:match('filename=([^;%s]+)')
             if fn then
                 fn = percent_decode(fn)
-                if is_disc_image_name(fn) then return fn end
+                if is_disc_image_name(fn) then return fn, nil end
             end
         end
     end
-    return nil
+    local zip_slice, zip_entry = resolve_remote_zip_slice(url, res.stdout)
+    if zip_slice then
+        return nil, { slice_url = zip_slice, entry = zip_entry }
+    end
+    return nil, nil
 end
 
 ----------------------------------------------------------------------
@@ -952,10 +1116,21 @@ mp.add_hook("on_load", 30, function()
         or (is_disc_image_name(network_name) and network_name or nil)
     local fetch_ready = not network_media
         or fetch_path:lower():match('^https?://') ~= nil
+    local zip_info = nil
     if fetch_ready and not real_name and not is_iso_file(original_path)
         and not is_iso_file(fetch_path)
         and fetch_path:lower():match('^https?://') then
-        real_name = probe_remote_iso_filename(fetch_path)
+        real_name, zip_info = probe_remote_iso_filename(fetch_path)
+    end
+    if zip_info and zip_info.slice_url then
+        msg.info("[ZIP64] Direct slice stream: " .. tostring(zip_info.entry))
+        if is_disc_image_name(zip_info.entry or "") then
+            fetch_path = zip_info.slice_url
+            real_name = zip_info.entry
+        else
+            mp.set_property("stream-open-filename", zip_info.slice_url)
+            return
+        end
     end
     disc_generation = disc_generation + 1
 
