@@ -6,3 +6,6 @@ __pycache__/
 *.pyc
 *.bak
 *.log
+runtime/mpv/portable_config/cache/
+runtime/mpv/portable_config/watch_later/
+runtime/mpv/portable_config/screenshots/
