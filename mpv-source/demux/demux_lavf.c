@@ -78,6 +78,7 @@ struct demux_lavf_opts {
     int rtsp_transport;
     int linearize_ts;
     bool propagate_opts;
+    char *clpi_path;
 };
 
 const struct m_sub_options demux_lavf_conf = {
@@ -107,6 +108,7 @@ const struct m_sub_options demux_lavf_conf = {
         {"demuxer-lavf-linearize-timestamps", OPT_CHOICE(linearize_ts,
             {"no", 0}, {"auto", -1}, {"yes", 1})},
         {"demuxer-lavf-propagate-opts", OPT_BOOL(propagate_opts)},
+        {"demuxer-lavf-clpi", OPT_STRING(clpi_path), .flags = M_OPT_FILE},
         {0}
     },
     .size = sizeof(struct demux_lavf_opts),
@@ -256,6 +258,13 @@ typedef struct lavf_priv {
     int (*default_io_open)(struct AVFormatContext *s, AVIOContext **pb,
                            const char *url, int flags, AVDictionary **options);
     int (*default_io_close2)(struct AVFormatContext *s, AVIOContext *pb);
+
+    // Optional Blu-ray .clpi EP_map index for 1-hop keyframe byte seeking
+    double *clpi_pts;
+    int64_t *clpi_bytes;
+    int clpi_count;
+    double clpi_start_pts;
+    double clpi_duration;
 } lavf_priv_t;
 
 static void update_read_stats(struct demuxer *demuxer)
@@ -1026,6 +1035,91 @@ static int nested_io_close2(struct AVFormatContext *s, AVIOContext *pb)
     return priv->default_io_close2(s, pb);
 }
 
+static inline uint16_t clpi_rb16(const uint8_t *p)
+{
+    return ((uint16_t)p[0] << 8) | p[1];
+}
+
+static inline uint32_t clpi_rb32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+           ((uint32_t)p[2] << 8)  | p[3];
+}
+
+static void load_clpi_ep_map(struct demuxer *demuxer, lavf_priv_t *priv,
+                             const char *path)
+{
+    if (!path || !path[0])
+        return;
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    if (sz < 40 || sz > 16 * 1024 * 1024) {
+        fclose(f);
+        return;
+    }
+    fseek(f, 0, SEEK_SET);
+    uint8_t *buf = malloc((size_t)sz);
+    if (!buf) {
+        fclose(f);
+        return;
+    }
+    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+        free(buf);
+        fclose(f);
+        return;
+    }
+    fclose(f);
+
+    if (memcmp(buf, "HDMV", 4) != 0) {
+        free(buf);
+        return;
+    }
+    uint32_t cpi = clpi_rb32(buf + 16);
+    if ((long)cpi + 18 > sz) {
+        free(buf);
+        return;
+    }
+    uint32_t ep_start = cpi + 6;
+    uint8_t num_pid = buf[ep_start + 1];
+    if (num_pid == 0 || (long)ep_start + 2 + 12 > sz) {
+        free(buf);
+        return;
+    }
+    uint32_t p = ep_start + 2;
+    uint64_t w = ((uint64_t)clpi_rb16(buf + p + 2) << 32) | clpi_rb32(buf + p + 4);
+    uint32_t num_coarse = (uint32_t)((w >> 18) & 0xFFFF);
+    uint32_t map_off = clpi_rb32(buf + p + 8);
+    uint32_t base = ep_start + map_off;
+    if (num_coarse == 0 || (long)base + 4 + (long)num_coarse * 8 > sz) {
+        free(buf);
+        return;
+    }
+
+    priv->clpi_pts = talloc_array(priv, double, num_coarse);
+    priv->clpi_bytes = talloc_array(priv, int64_t, num_coarse);
+    double t0 = 0;
+    for (uint32_t i = 0; i < num_coarse; i++) {
+        const uint8_t *co = buf + base + 4 + i * 8;
+        uint32_t v1 = clpi_rb32(co);
+        uint32_t spn = clpi_rb32(co + 4);
+        uint32_t pts_ep = v1 & 0x3FFF;
+        double pts_sec = (double)((uint64_t)pts_ep << 19) / 90000.0;
+        if (i == 0)
+            t0 = pts_sec;
+        priv->clpi_pts[i] = pts_sec;
+        priv->clpi_bytes[i] = (int64_t)spn * 192;
+    }
+    priv->clpi_count = (int)num_coarse;
+    priv->clpi_start_pts = t0;
+    priv->clpi_duration = priv->clpi_pts[num_coarse - 1] - t0;
+    MP_INFO(demuxer, "Loaded CLPI EP_map (%d keyframes, duration %.2fs)\n",
+            priv->clpi_count, priv->clpi_duration);
+    free(buf);
+}
+
 static int demux_open_lavf(demuxer_t *demuxer, enum demux_check check)
 {
     AVFormatContext *avfc = NULL;
@@ -1225,6 +1319,11 @@ static int demux_open_lavf(demuxer_t *demuxer, enum demux_check check)
     double duration = av_duration > 0 ? av_duration : total_duration;
     if (duration <= 0 && priv->avfc->duration > 0)
         duration = (double)priv->avfc->duration / AV_TIME_BASE;
+    if (priv->opts->clpi_path && priv->opts->clpi_path[0]) {
+        load_clpi_ep_map(demuxer, priv, priv->opts->clpi_path);
+        if (priv->clpi_duration > 0)
+            duration = priv->clpi_duration;
+    }
     demuxer->duration = duration;
 
     if (demuxer->duration < 0 && priv->format_hack.no_seek_on_no_duration)
@@ -1400,6 +1499,36 @@ static void demux_seek_lavf(demuxer_t *demuxer, double seek_pts, int flags)
 
     if (!(flags & SEEK_FORWARD))
         avsflags = AVSEEK_FLAG_BACKWARD;
+
+    if (priv->clpi_count > 0) {
+        double target = (flags & SEEK_FACTOR)
+            ? (priv->clpi_start_pts + seek_pts * priv->clpi_duration)
+            : seek_pts;
+        if (target < priv->clpi_start_pts)
+            target = priv->clpi_start_pts;
+        if (target > priv->clpi_start_pts + priv->clpi_duration)
+            target = priv->clpi_start_pts + priv->clpi_duration;
+        int lo = 0, hi = priv->clpi_count - 1;
+        while (lo < hi) {
+            int mid = lo + (hi - lo + 1) / 2;
+            if (priv->clpi_pts[mid] <= target)
+                lo = mid;
+            else
+                hi = mid - 1;
+        }
+        if ((flags & SEEK_FORWARD) && priv->clpi_pts[lo] < target &&
+            lo + 1 < priv->clpi_count)
+            lo++;
+        int64_t byte_off = priv->clpi_bytes[lo];
+        int r = av_seek_frame(priv->avfc, -1, byte_off, AVSEEK_FLAG_BYTE);
+        if (r < 0) {
+            char buf[180];
+            av_strerror(r, buf, sizeof(buf));
+            MP_VERBOSE(demuxer, "CLPI byte seek failed (%s)\n", buf);
+        }
+        update_read_stats(demuxer);
+        return;
+    }
 
     if (flags & SEEK_FACTOR) {
         struct stream *s = priv->stream;

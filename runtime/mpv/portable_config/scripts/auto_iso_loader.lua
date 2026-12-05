@@ -1008,6 +1008,7 @@ local function resolve_remote_zip_slice(url, head_stdout)
     end
 
     local best_size, best_lh, best_name = -1, nil, nil
+    local clpi_entries = {}
     local pos = cd_rel
     for _ = 1, entries do
         if pos + 46 > #cd_buf or cd_buf:sub(pos, pos + 3) ~= 'PK\001\002' then break end
@@ -1045,6 +1046,10 @@ local function resolve_remote_zip_slice(url, head_stdout)
         end
 
         local lower = fn:lower()
+        if method == 0 and lower:match('bdmv/clipinf/(%d+)%.clpi$') and us > 0 and us <= 2 * 1024 * 1024 then
+            local cid = lower:match('bdmv/clipinf/(%d+)%.clpi$')
+            clpi_entries[cid] = { size = us, lh = lh }
+        end
         if method == 0 and (lower:match('%.iso$') or lower:match('%.m2ts$')
                 or lower:match('%.mkv$') or lower:match('%.mp4$') or lower:match('%.ts$')) then
             if us > best_size then
@@ -1062,7 +1067,31 @@ local function resolve_remote_zip_slice(url, head_stdout)
     local data_start = best_lh + 30 + l_fn + l_ex
     local data_end = data_start + best_size
     local slice_url = string.format('slice://%.0f-%.0f@%s', data_start, data_end, url)
-    return slice_url, best_name
+
+    local clpi_path = nil
+    local m2ts_id = best_name:lower():match('bdmv/stream/(%d+)%.m2ts$')
+    if m2ts_id and clpi_entries[m2ts_id] then
+        local ce = clpi_entries[m2ts_id]
+        local cbuf = curl_range_bytes(url, ce.lh, ce.lh + 1023 + ce.size)
+        if cbuf and #cbuf >= 30 and cbuf:sub(1, 4) == 'PK\003\004' then
+            local c_fn = u16le(cbuf, 27)
+            local c_ex = u16le(cbuf, 29)
+            local c_off = 31 + c_fn + c_ex
+            local c_data = cbuf:sub(c_off, c_off + ce.size - 1)
+            if #c_data == ce.size then
+                zip_tmp_seq = zip_tmp_seq + 1
+                local dir = os.getenv('TEMP') or os.getenv('TMP') or '.'
+                local ctmp = dir .. '\\mpv_clpi_' .. tostring(os.time()) .. '_' .. tostring(zip_tmp_seq) .. '.clpi'
+                local cf = io.open(ctmp, 'wb')
+                if cf then
+                    cf:write(c_data)
+                    cf:close()
+                    clpi_path = ctmp
+                end
+            end
+        end
+    end
+    return slice_url, best_name, clpi_path
 end
 
 local function probe_remote_iso_filename(url)
@@ -1089,9 +1118,9 @@ local function probe_remote_iso_filename(url)
             end
         end
     end
-    local zip_slice, zip_entry = resolve_remote_zip_slice(url, res.stdout)
+    local zip_slice, zip_entry, zip_clpi = resolve_remote_zip_slice(url, res.stdout)
     if zip_slice then
-        return nil, { slice_url = zip_slice, entry = zip_entry }
+        return nil, { slice_url = zip_slice, entry = zip_entry, clpi_path = zip_clpi }
     end
     return nil, nil
 end
@@ -1128,6 +1157,18 @@ mp.add_hook("on_load", 30, function()
             fetch_path = zip_info.slice_url
             real_name = zip_info.entry
         else
+            if zip_info.clpi_path then
+                mp.set_property("file-local-options/demuxer-lavf-clpi", zip_info.clpi_path)
+                mp.set_property("file-local-options/demuxer-lavf-o", "fpsprobesize=0")
+            end
+            mp.set_property("file-local-options/stream-buffer-size", "1MiB")
+            mp.set_property("file-local-options/demuxer-readahead-secs", "10")
+            mp.set_property("file-local-options/demuxer-max-bytes", "128MiB")
+            mp.set_property("file-local-options/demuxer-max-back-bytes", "64MiB")
+            mp.set_property("file-local-options/audio-buffer", "0.5")
+            mp.set_property("file-local-options/hr-seek", "no")
+            mp.set_property("file-local-options/stream-lavf-o",
+                "short_seek_size=262144,reconnect=1,reconnect_streamed=1,reconnect_delay_max=1")
             mp.set_property("stream-open-filename", zip_info.slice_url)
             return
         end
