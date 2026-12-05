@@ -22,7 +22,7 @@
 
 ## Overview
 
-**Omniphony EX** (`v1.3.0`) combines the patched `mpv` spatial audio player (`--ad=orender`, D3D11VA zero-copy GPU hardware decoding, Yaozhi English `uosc` UI, native Blu-ray BD-J & DVD ISO menus over local/HTTPS, and `radiant_lyrics.lua` for 60fps synced lyrics & animated cover art), the substantially extended **AVS3-P3 / Audio Vivid (`av3a_bridge` + `avs3a-rust`)** decoder, the **Sony 360 Reality Audio / MPEG-H 3D Audio (`mpegh_bridge`)** external-rendering decoder (`ittiam-systems/libmpegh` `-DLC_LEVEL_4=ON`), the **OxideAV Dolby AC-4 / AC-4 IMS** adapter (`omnifusion_ac4_adapter.dll`), the **Harletty `0.9.0`** bridges (`dolby`, `dts`, `iamf` with statically linked `libopus 1.5.2`), and the **`bridge_api 0.8.0` `orender.dll`** spatial runtime for **Omniphony Studio** (with SOFA HRTF binaural headphones, custom speaker layouts, native HOA1–HOA7, and head tracking).
+**Omniphony EX** (`v1.3.1`) combines the patched `mpv` spatial audio player (`--ad=orender`, D3D11VA zero-copy GPU hardware decoding, Yaozhi English `uosc` UI, native Blu-ray BD-J & DVD ISO menus over local/HTTPS, remote ZIP64 `slice://` streaming with 1-hop Blu-ray `.clpi` `EP_map` keyframe seeking, and `radiant_lyrics.lua` for 60fps synced lyrics & animated cover art), the substantially extended **AVS3-P3 / Audio Vivid (`av3a_bridge` + `avs3a-rust`)** decoder, the **Sony 360 Reality Audio / MPEG-H 3D Audio (`mpegh_bridge`)** external-rendering decoder (`ittiam-systems/libmpegh` `-DLC_LEVEL_4=ON`), the **OxideAV Dolby AC-4 / AC-4 IMS** adapter (`omnifusion_ac4_adapter.dll`), the **Harletty `0.9.0`** bridges (`dolby`, `dts`, `iamf` with statically linked `libopus 1.5.2`), and the **`bridge_api 0.8.0` `orender.dll`** spatial runtime for **Omniphony Studio** (with SOFA HRTF binaural headphones, custom speaker layouts, native HOA1–HOA7, and head tracking).
 
 ![Omniphony Studio streaming Audio Vivid via Omniphony EX](assets/omniphony_studio_av3a.png)
 
@@ -112,6 +112,7 @@ The following remain intentionally gated until full normative specifications and
 - **IAMF (`harletty_iamf_bridge.dll` + `mpv`):** `mpv` routes `A_IAMF` Matroska tracks with `IAConfigurationBox` v1 `CodecPrivate` extradata to `orender`. Verified `iamf2mka.py` -> `mpv.exe` -> `harletty_iamf_bridge.dll` (`exit=0`) on `iamf-tools` `noise_1024samp_5p1_opus.iamf`, `noise_1024samp_stereo_flac.iamf`, `noise_3s_stereo_opus.iamf`, and `tones_100ms_1OA_stereo_opus.iamf` (`tones_256samp_5p1_pcm.iamf` `ipcm` currently fails bridge descriptor validation). Raw `.iamf` files are split by FFmpeg's `iamf` demuxer into elementary `opus`/`flac` streams, so mux `.iamf` to `.mka` via `iamf2mka.py` for spatial playback.
 - **Native Blu-ray BD-J / HDMV & DVD Interactive Menus (`bd://menu` / `dvd://menu` over Local & HTTPS ISO):** `stream_bluray.c` and `demux_disc.c` stream UDF 2.50 Blu-ray and DVD `.iso` images over HTTP(S) (with `Content-Disposition` ISO detection and an 8 MB LRU block cache), initialize BD-J (`libbluray-j2se-1.5.1.jar` / `1.4.1` + JDK 21), reopen `demux_disc` slaves on `BD_EVENT_PLAYLIST` for 1:1 menu background + audio, reset linear stream positions for 1-frame still menus, and composite 1920×1080 BGRA overlays via `osd_set_external2`. Use `Arrow` keys + `Enter` (`discnav select`) to navigate, `Home` (`discnav menu`) to return to the Top Menu, and **`End`** (`discnav skip`) to jump past First Play promo/trailer reels straight to the interactive disc menu.
 - **UHD Blu-ray 4K HEVC (`d3d11va`) + TrueHD Atmos 7.1 (`orender`):** Verified live playback of *The Warning Live From Auditorio Nacional CDMX 2025* (`00001.m2ts`, 71.1 GB) with AMD Radeon RX 5700 XT hardware decoding (`Using hardware decoding (d3d11va)`, `VO: [gpu-next] 3840x2160 d3d11[p010]`) and `harletty-dolby-bridge` TrueHD Atmos 7.1 VBAP rendering via `orender.dll`, including the `loadfile.c` `playback_initialized` guard fixing MPEG-TS `--aid=auto` startup stalls.
+- **Remote ZIP64 `slice://` + 1-Hop Blu-ray `.clpi` `EP_map` Seeking (`demux_lavf.c` + `auto_iso_loader.lua`):** Automatically detects remote uncompressed (`method=0`) ZIP64 archives via HTTP Range EOCD/Central Directory scanning, streams the largest `.m2ts`/`.iso`/`.mkv`/`.mp4`/`.ts` via `slice://`, downloads the matching `BDMV/CLIPINF/<id>.clpi`, and passes `--demuxer-lavf-clpi` (`load_clpi_ep_map` + `AVSEEK_FLAG_BYTE`) for instant 1-hop IDR keyframe seeking and exact duration reporting. Verified on *Titanic (1997) 2160p UHD Blu-ray DoVi HDR10 HEVC TrueHD 7.1 Atmos* (`123.6 GB` TorBox ZIP64, `00294.m2ts` + `00294.clpi` with 6,190 keyframes / `11685.80s` duration): `2.39s` startup, `0.10s–3.36s` large back-and-forth cold seeks (`5` stream seeks total vs `538` baseline), `0` decoder frame drops, and `0` WASAPI underruns in standalone playback (plus OBS HDR10 capture verification).
 
 ---
 
@@ -134,7 +135,7 @@ The following remain intentionally gated until full normative specifications and
 ## Easy Release Setup Guide (Files & URLs + Studio + SOFA + Config)
 
 ### 1. Download & Extract the Release ZIPs
-Download both ZIPs from **[Releases (`v1.3.0`)](https://github.com/Cxsmo-ai/Omniphony-EX/releases/tag/v1.3.0)**:
+Download both ZIPs from **[Releases (`v1.3.1`)](https://github.com/Cxsmo-ai/Omniphony-EX/releases/tag/v1.3.1)**:
 1. **`Omniphony-EX-mpv-win64.zip`** — extract to e.g. `C:\Omniphony-EX\mpv\` (contains `runtime/mpv/`, `LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES.md`, `CITATION.cff`)
 2. **`Omniphony-EX-HRTF-Bridges-win64.zip`** — extract to e.g. `C:\Omniphony-EX\` (contains `runtime/hrtf/`, `runtime/harletty/`, `runtime/oxideav-ac4/`)
 3. *(Optional Studio GUI)* Install **[`mgth/Omniphony` Studio](https://github.com/mgth/Omniphony/releases)** (or grab the Studio bundle from `v1.2.0`), keeping `mpv`'s `bridge_api 0.8.0` `orender.dll` pinned with `--ad-orender-library` so Studio's `engine\orender.dll` does not downgrade your bridges.
@@ -222,7 +223,7 @@ Upstream [Omniphony](https://github.com/mgth/Omniphony) does **not** include the
 - **`av3a_bridge` & modified `avs3a-rust` (`av3a_bridge.dll`)** — Substantially modified `avs3a-rust` decoder core (on MIT-licensed `1254qwer` base) + AVS3-P3 / Audio Vivid + T/UWA 009.2-2-2025 `0xD5`/AVSA TS & DASH LL bridge.
 - **`mpegh_bridge` (`mpegh_bridge.dll`)** — Sony 360 Reality Audio / MPEG-H 3D Audio (`mhm1`/`mhm2`/`mha1`/`mha2`, MPEG-TS `0x2D`/`0x2E`) external-rendering bridge on `ittiam-systems/libmpegh`.
 - **`oxideav-ac4` (`omnifusion_ac4_adapter.dll`)** — In-process Dolby `AC-4` / `AC-4 IMS` decoder adapter, `ad_orender.c` routing, and format badge integration.
-- **`mpv-source` Spatial & Disc Extensions** — `ad_orender.c`, MPEG-H/AV3A/AC-4/Auro-3D container routing (`demux_lavf.c`, `f_decoder_wrapper.c`), HTTPS/local DVD & UDF 2.50 Blu-ray BD-J ISO menu bridge (`demux_disc.c`), and `portable_config/` UI/HDR/disc scripts.
+- **`mpv-source` Spatial & Disc Extensions** — `ad_orender.c`, MPEG-H/AV3A/AC-4/Auro-3D container routing (`demux_lavf.c`, `f_decoder_wrapper.c`), 1-hop Blu-ray `.clpi` `EP_map` keyframe seeking (`--demuxer-lavf-clpi`), HTTPS/local DVD & UDF 2.50 Blu-ray BD-J ISO menu bridge (`demux_disc.c`), and `portable_config/` UI/HDR/disc/ZIP64-`slice://` scripts.
 
 Per **GPLv3 Section 7(b) and 7(c)** (detailed in [`NOTICE`](NOTICE)), any fork, redistribution, or binary bundle **must preserve** `NOTICE`, `THIRD-PARTY-NOTICES.md`, `CITATION.cff`, and attribution crediting **Cxsmo-ai** (`https://github.com/Cxsmo-ai/Omniphony-EX`), and **must not** misrepresent the origin of these extra decoders/extensions or strip `Cxsmo-ai` authorship.
 
@@ -235,7 +236,7 @@ Use GitHub's **"Cite this repository"** button (backed by [`CITATION.cff`](CITAT
   author  = {Cxsmo-ai},
   title   = {Omniphony-EX: Extra Spatial Audio Decoders and mpv Spatial/Disc Extensions},
   url     = {https://github.com/Cxsmo-ai/Omniphony-EX},
-  version = {1.3.0},
+  version = {1.3.1},
   year    = {2026},
   license = {GPL-3.0-only}
 }
