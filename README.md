@@ -217,7 +217,7 @@ cargo build --release --manifest-path .\mpegh_bridge\Cargo.toml
 
 Upstream [Omniphony](https://github.com/mgth/Omniphony) does **not** include the extra decoder bridges and `mpv` extensions authored for `Omniphony-EX`:
 
-- **`av3a_bridge` (`av3a_bridge.dll`)** — AVS3-P3 / Audio Vivid + T/UWA 009.2-2-2025 `0xD5`/AVSA TS & DASH LL bridge (built on MIT-licensed `avs3a-rust` by `1254qwer`).
+- **`av3a_bridge` & modified `avs3a-rust` (`av3a_bridge.dll`)** — Substantially modified `avs3a-rust` decoder core (on MIT-licensed `1254qwer` base) + AVS3-P3 / Audio Vivid + T/UWA 009.2-2-2025 `0xD5`/AVSA TS & DASH LL bridge.
 - **`mpegh_bridge` (`mpegh_bridge.dll`)** — Sony 360 Reality Audio / MPEG-H 3D Audio (`mhm1`/`mhm2`/`mha1`/`mha2`, MPEG-TS `0x2D`/`0x2E`) external-rendering bridge on `ittiam-systems/libmpegh`.
 - **`oxideav-ac4` (`omnifusion_ac4_adapter.dll`)** — In-process Dolby `AC-4` / `AC-4 IMS` decoder adapter, `ad_orender.c` routing, and format badge integration.
 - **`mpv-source` Spatial & Disc Extensions** — `ad_orender.c`, MPEG-H/AV3A/AC-4/Auro-3D container routing (`demux_lavf.c`, `f_decoder_wrapper.c`), HTTPS/local DVD & UDF 2.50 Blu-ray BD-J ISO menu bridge (`demux_disc.c`), and `portable_config/` UI/HDR/disc scripts.

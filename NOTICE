@@ -15,11 +15,11 @@ Upstream Omniphony (https://github.com/mgth/Omniphony) does not include the
 following decoders, bridge plugins, player extensions, or UI/disc integrations
 authored and integrated by Cxsmo-ai in Omniphony-EX:
 
-1. Audio Vivid (AVS3-P3) Decoder Bridge (`av3a_bridge/`, `av3a_bridge.dll`)
-   - Native `bridge_api 0.8.0` plugin for AVS3-P3 / Audio Vivid (`AV3A`),
-     including T/UWA 009.2-2-2025 `0xD5`/AVSA MPEG-TS and DASH Low-Latency
-     support, built on the MIT-licensed `avs3a-rust` decoder core
-     (Copyright (c) 2026 1254qwer).
+1. Audio Vivid (AVS3-P3) Decoder & Bridge (`avs3a-rust/`, `av3a_bridge/`, `av3a_bridge.dll`)
+   - Substantially modified and extended `avs3a-rust` decoder core (built on
+     the MIT-licensed `1254qwer` base) plus native `bridge_api 0.8.0` plugin
+     for AVS3-P3 / Audio Vivid (`AV3A`), including T/UWA 009.2-2-2025
+     `0xD5`/AVSA MPEG-TS and DASH Low-Latency support.
 
 2. Sony 360 Reality Audio / MPEG-H 3D Audio Bridge (`mpegh_bridge/`, `mpegh_bridge.dll`)
    - Native `bridge_api 0.8.0` external-rendering plugin for MPEG-H 3D Audio
