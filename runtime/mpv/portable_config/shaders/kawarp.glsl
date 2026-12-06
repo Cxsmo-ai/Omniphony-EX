@@ -38,6 +38,42 @@
 //!MAXIMUM 0.1
 0.012
 
+//!PARAM kw_blur
+//!TYPE DYNAMIC float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.25
+
+//!PARAM kw_tint_r
+//!TYPE DYNAMIC float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.05
+
+//!PARAM kw_tint_g
+//!TYPE DYNAMIC float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.05
+
+//!PARAM kw_tint_b
+//!TYPE DYNAMIC float
+//!MINIMUM 0.0
+//!MAXIMUM 1.0
+0.10
+
+//!PARAM kw_tint_alpha
+//!TYPE DYNAMIC float
+//!MINIMUM 0.0
+//!MAXIMUM 0.95
+0.55
+
+//!PARAM kw_orb_alpha
+//!TYPE DYNAMIC float
+//!MINIMUM 0.0
+//!MAXIMUM 0.6
+0.16
+
 //!HOOK MAIN
 //!BIND HOOKED
 //!DESC Kawarp-AGSL Domain Warp + Color + Dither (Audio-Only Cover Backdrop)
@@ -91,16 +127,42 @@ vec4 hook() {
     vec2 wuv = clamp(uv + warp * (kw_warp * 0.25), 0.0, 1.0);
 
     vec3 col = HOOKED_tex(wuv).rgb;
+    if (kw_blur > 0.001) {
+        float r = kw_blur * 0.022;
+        vec3 acc = col * 0.20;
+        acc += HOOKED_tex(clamp(wuv + vec2( r,  0.0), 0.0, 1.0)).rgb * 0.10;
+        acc += HOOKED_tex(clamp(wuv + vec2(-r,  0.0), 0.0, 1.0)).rgb * 0.10;
+        acc += HOOKED_tex(clamp(wuv + vec2( 0.0,  r), 0.0, 1.0)).rgb * 0.10;
+        acc += HOOKED_tex(clamp(wuv + vec2( 0.0, -r), 0.0, 1.0)).rgb * 0.10;
+        float r2 = r * 0.7071;
+        acc += HOOKED_tex(clamp(wuv + vec2( r2,  r2), 0.0, 1.0)).rgb * 0.10;
+        acc += HOOKED_tex(clamp(wuv + vec2(-r2,  r2), 0.0, 1.0)).rgb * 0.10;
+        acc += HOOKED_tex(clamp(wuv + vec2( r2, -r2), 0.0, 1.0)).rgb * 0.10;
+        acc += HOOKED_tex(clamp(wuv + vec2(-r2, -r2), 0.0, 1.0)).rgb * 0.10;
+        col = acc;
+    }
     vec2 c2 = uv0 - 0.5;
     col *= 1.0 - dot(c2, c2) * 0.3;
 
     float gray = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(vec3(gray), col, kw_sat);
 
-    float n = kw_hash13(vec3(floor(uv0 * HOOKED_size), floor(kw_time * 60.0)));
-    col += (n - 0.5) * kw_dither;
-
     col = (col - 0.5) * kw_contrast + 0.5;
     col *= kw_bright;
+
+    col = mix(col, vec3(kw_tint_r, kw_tint_g, kw_tint_b), clamp(kw_tint_alpha, 0.0, 0.95));
+
+    if (kw_orb_alpha > 0.001) {
+        float wamp = 0.08 * clamp(kw_warp, 0.0, 2.0);
+        vec2 o1 = vec2(0.28 + wamp * sin(kw_time * 0.45), 0.42 + wamp * cos(kw_time * 0.35));
+        vec2 o2 = vec2(0.72 + wamp * cos(kw_time * 0.30), 0.58 + wamp * sin(kw_time * 0.40));
+        float g1 = exp(-dot(uv0 - o1, uv0 - o1) * 7.5);
+        float g2 = exp(-dot(uv0 - o2, uv0 - o2) * 6.5);
+        col += vec3(0.40, 0.60, 1.00) * (g1 * kw_orb_alpha);
+        col += vec3(0.85, 0.40, 1.00) * (g2 * kw_orb_alpha * 0.85);
+    }
+
+    float n = kw_hash13(vec3(floor(uv0 * HOOKED_size), floor(kw_time * 60.0)));
+    col += (n - 0.5) * kw_dither;
     return vec4(clamp(col, 0.0, 1.0), 1.0);
 }

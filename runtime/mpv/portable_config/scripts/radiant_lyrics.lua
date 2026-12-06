@@ -853,6 +853,16 @@ local KAWARP_SHADER_PATH = mp.command_native({ "expand-path", "~~/shaders/kawarp
 local kawarp_active = false
 local kw_phase, kw_last_w = 0, 0
 local kw_vel_init, kw_vel_target, kw_ramp_start, kw_ramp_dur = 1.0, 1.0, 0.0, 1.8
+local osd_cache = { sig = "", backdrop = nil, lyrics = nil, bar = nil }
+
+local function hex_to_rgb01(hex)
+    local h = tostring(hex or ""):gsub("^#", "")
+    if #h ~= 6 then return 0.05, 0.05, 0.10 end
+    local r = tonumber(h:sub(1, 2), 16) or 13
+    local g = tonumber(h:sub(3, 4), 16) or 13
+    local b = tonumber(h:sub(5, 6), 16) or 26
+    return r / 255.0, g / 255.0, b / 255.0
+end
 
 local function kawarp_ramp_velocity(now_w)
     if kw_ramp_dur <= 0 then return kw_vel_target end
@@ -899,14 +909,30 @@ local function update_kawarp_uniforms(now_w, paused)
 
     local dither = opts.performance_mode and 0.0 or clamp((opts.backdrop_dithering or 15) / 1000.0, 0.0, 0.1)
     local bright = clamp(1.0 - (opts.backdrop_darken or 80) * 0.0045, 0.2, 1.5)
+    local kw_blur = opts.performance_mode and 0.0 or clamp((opts.backdrop_blur_passes or 6) / 12.0, 0.0, 1.0)
+    local tr, tg, tb = hex_to_rgb01(opts.player_bar_tint_color)
+    local tint_a = clamp((opts.backdrop_darken or 80) * ((opts.backdrop_opacity or 100) / 100.0), 0, 95) / 100.0
+    local orb_a = (opts.backdrop_style <= 1 and not opts.performance_mode) and clamp((opts.backdrop_tint_intensity or 15) / 85.0, 0.05, 0.45) or 0.0
+    local sig = string.format("%.3f|%.3f|%.3f|%.3f|%.3f|%.3f|%.3f|%.3f|%.3f|%.3f",
+        kw_phase, opts.backdrop_warp or 100, opts.backdrop_scale or 100, opts.backdrop_saturation or 125,
+        opts.backdrop_contrast or 125, bright, dither, kw_blur, tint_a, orb_a)
+    if sig == osd_cache.sig then return end
+    osd_cache.sig = sig
+
     local shader_opts = mp.get_property_native("glsl-shader-opts") or {}
-    shader_opts["kawarp/kw_warp"]     = string.format("%.4f", clamp((opts.backdrop_warp or 100) / 100.0, 0.0, 2.0))
-    shader_opts["kawarp/kw_time"]     = string.format("%.4f", kw_phase)
-    shader_opts["kawarp/kw_scale"]    = string.format("%.4f", clamp((opts.backdrop_scale or 100) / 100.0, 0.1, 4.0))
-    shader_opts["kawarp/kw_sat"]      = string.format("%.4f", clamp((opts.backdrop_saturation or 125) / 100.0, 0.0, 4.0))
-    shader_opts["kawarp/kw_contrast"] = string.format("%.4f", clamp((opts.backdrop_contrast or 125) / 100.0, 0.0, 3.0))
-    shader_opts["kawarp/kw_bright"]   = string.format("%.4f", bright)
-    shader_opts["kawarp/kw_dither"]   = string.format("%.4f", dither)
+    shader_opts["kawarp/kw_warp"]       = string.format("%.4f", clamp((opts.backdrop_warp or 100) / 100.0, 0.0, 2.0))
+    shader_opts["kawarp/kw_time"]       = string.format("%.4f", kw_phase)
+    shader_opts["kawarp/kw_scale"]      = string.format("%.4f", clamp((opts.backdrop_scale or 100) / 100.0, 0.1, 4.0))
+    shader_opts["kawarp/kw_sat"]        = string.format("%.4f", clamp((opts.backdrop_saturation or 125) / 100.0, 0.0, 4.0))
+    shader_opts["kawarp/kw_contrast"]   = string.format("%.4f", clamp((opts.backdrop_contrast or 125) / 100.0, 0.0, 3.0))
+    shader_opts["kawarp/kw_bright"]     = string.format("%.4f", bright)
+    shader_opts["kawarp/kw_dither"]     = string.format("%.4f", dither)
+    shader_opts["kawarp/kw_blur"]       = string.format("%.4f", kw_blur)
+    shader_opts["kawarp/kw_tint_r"]     = string.format("%.4f", tr)
+    shader_opts["kawarp/kw_tint_g"]     = string.format("%.4f", tg)
+    shader_opts["kawarp/kw_tint_b"]     = string.format("%.4f", tb)
+    shader_opts["kawarp/kw_tint_alpha"] = string.format("%.4f", tint_a)
+    shader_opts["kawarp/kw_orb_alpha"]  = string.format("%.4f", orb_a)
     mp.set_property_native("glsl-shader-opts", shader_opts)
 end
 
@@ -925,8 +951,8 @@ local function render_frame()
 
     if kawarp_active then update_kawarp_uniforms(now_w, sync_paused) end
 
-    -- 1. Dynamic Ambient Backdrop (and Kawarp Tint Overlay)
-    if opts.lyrics_enabled and opts.backdrop_enabled and #lines > 0 then
+    -- 1. Dynamic Ambient Backdrop (offloaded to GPU kawarp.glsl when active)
+    if opts.lyrics_enabled and opts.backdrop_enabled and #lines > 0 and not kawarp_active then
         local dark_a = alpha_hex(clamp(opts.backdrop_darken * (opts.backdrop_opacity / 100), 0, 95))
         local tint_bgr = hex_to_ass_bgr(opts.player_bar_tint_color)
         local b_ass = string.format(
@@ -936,7 +962,7 @@ local function render_frame()
         if opts.backdrop_style <= 1 and not opts.performance_mode then
             local spd = clamp(opts.backdrop_speed / 175.0, 0.0, 3.0)
             local warp = clamp(opts.backdrop_warp / 100.0, 0, 2.0)
-            local blur_p = clamp((opts.backdrop_blur_passes or 6) * 8, 20, 140)
+            local blur_p = clamp((opts.backdrop_blur_passes or 6) * 4, 8, 32)
             local gx1 = 80 + math.floor(45 * warp * math.sin(now_w * 0.45 * spd))
             local gy1 = 150 + math.floor(35 * warp * math.cos(now_w * 0.35 * spd))
             local gx2 = 520 + math.floor(55 * warp * math.cos(now_w * 0.30 * spd))
@@ -947,19 +973,28 @@ local function render_frame()
                 "\n{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\blur%d\\1c&HFF9966&\\1a&H%s&}%s{\\p0}" ..
                 "\n{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\blur%d\\1c&HAA66FF&\\1a&H%s&}%s{\\p0}",
                 blur_p, ga1, rounded_rect_path(gx1, gy1, 560, 360, 160),
-                blur_p + 10, ga2, rounded_rect_path(gx2, gy2, 520, 340, 160)
+                blur_p + 4, ga2, rounded_rect_path(gx2, gy2, 520, 340, 160)
             )
         end
-        osd_backdrop.res_x, osd_backdrop.res_y = W, H
-        osd_backdrop.data = b_ass
-        osd_backdrop:update()
+        if b_ass ~= osd_cache.backdrop then
+            osd_cache.backdrop = b_ass
+            osd_backdrop.res_x, osd_backdrop.res_y = W, H
+            osd_backdrop.data = b_ass
+            osd_backdrop:update()
+        end
     else
-        osd_backdrop:remove()
+        if osd_cache.backdrop ~= nil then
+            osd_cache.backdrop = nil
+            osd_backdrop:remove()
+        end
     end
 
     -- 2. Lyrics Overlay
     if not opts.lyrics_enabled or #lines == 0 then
-        osd_lyrics:remove()
+        if osd_cache.lyrics ~= nil then
+            osd_cache.lyrics = nil
+            osd_lyrics:remove()
+        end
     else
         local idx = 0
         for i, item in ipairs(lines) do if item.time <= t then idx = i else break end end
@@ -993,7 +1028,7 @@ local function render_frame()
                     if not is_active then
                         local ad = math.abs(dist)
                         alpha = alpha_hex(opts.context_aware_lyrics and math.max(18, 65 - ad * 16) or 45)
-                        if opts.blur_inactive and not opts.performance_mode then blur = math.min(5, ad * 1.4) end
+                        if opts.blur_inactive and not opts.performance_mode then blur = math.min(2.5, ad * 0.9) end
                         fs = math.floor(base_fs * (is_radiant and 0.84 or 0.88))
                     else
                         fs = math.floor(base_fs * (is_radiant and 1.12 or 1.05))
@@ -1022,7 +1057,7 @@ local function render_frame()
                     if is_active and opts.lyrics_glow_enabled and opts.text_glow > 0 and not opts.performance_mode then
                         table.insert(ass_lines, string.format(
                             "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b1\\bord0\\shad0\\blur%.1f\\1c%s\\1a&H%s&}%s",
-                            line_align, line_x, y + lift, opts.font_name, line_fs, blur + 4, line_col,
+                            line_align, line_x, y + lift, opts.font_name, line_fs, blur + 2.5, line_col,
                             has_words and "00" or alpha_hex(clamp(opts.text_glow, 10, 75)), glow_text
                         ))
                     end
@@ -1045,9 +1080,13 @@ local function render_frame()
                 end
             end
         end
-        osd_lyrics.res_x, osd_lyrics.res_y = W, H
-        osd_lyrics.data = table.concat(ass_lines, "\n")
-        osd_lyrics:update()
+        local l_ass = table.concat(ass_lines, "\n")
+        if l_ass ~= osd_cache.lyrics then
+            osd_cache.lyrics = l_ass
+            osd_lyrics.res_x, osd_lyrics.res_y = W, H
+            osd_lyrics.data = l_ass
+            osd_lyrics:update()
+        end
     end
 
     -- 3. Docked / Floating Player Bar (all buttons integrated)
@@ -1117,11 +1156,18 @@ local function render_frame()
         ))
     end
     if #bar_parts > 0 then
-        osd_bar.res_x, osd_bar.res_y = W, H
-        osd_bar.data = table.concat(bar_parts, "\n")
-        osd_bar:update()
+        local bar_ass = table.concat(bar_parts, "\n")
+        if bar_ass ~= osd_cache.bar then
+            osd_cache.bar = bar_ass
+            osd_bar.res_x, osd_bar.res_y = W, H
+            osd_bar.data = bar_ass
+            osd_bar:update()
+        end
     else
-        osd_bar:remove()
+        if osd_cache.bar ~= nil then
+            osd_cache.bar = nil
+            osd_bar:remove()
+        end
     end
 
     -- 4. Tabbed, Clickable Settings Menu OR Audio Output Selection Menu
@@ -1437,6 +1483,7 @@ mp.register_event("end-file", function()
         mp.set_property_native("glsl-shaders", list)
         kawarp_active = false
     end
+    osd_cache.backdrop, osd_cache.lyrics, osd_cache.bar, osd_cache.sig = nil, nil, nil, ""
     osd_backdrop:remove()
     osd_lyrics:remove()
     osd_bar:remove()
