@@ -1010,7 +1010,13 @@ local function render_frame()
         local ass_lines = {}
 
         local cur, nxt = lines[active_idx], lines[active_idx + 1]
-        if opts.show_instrumental_dots and cur and nxt and (nxt.time - cur.time) > 3.2 and (t - cur.time) > 1.2 and cur.text == "" then
+        if opts.show_instrumental_dots and active_idx == 0 and lines[1] and (lines[1].time - t) > 2.0 then
+            local prog = clamp(t / math.max(1, lines[1].time), 0, 1)
+            table.insert(ass_lines, string.format(
+                "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b1\\bord0\\shad0\\1c&HFFFFFF&}• {\\alpha&H%s&}• {\\alpha&H%s&}•",
+                align, x_pos, center_y, opts.font_name, base_fs, prog > 0.45 and "00" or "99", prog > 0.75 and "00" or "99"
+            ))
+        elseif opts.show_instrumental_dots and cur and nxt and (nxt.time - cur.time) > 3.2 and (t - cur.time) > 1.2 and cur.text == "" then
             local prog = clamp((t - cur.time) / (nxt.time - cur.time), 0, 1)
             table.insert(ass_lines, string.format(
                 "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b1\\bord0\\shad0\\1c&HFFFFFF&}• {\\alpha&H%s&}• {\\alpha&H%s&}•",
