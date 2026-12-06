@@ -622,7 +622,7 @@ local function load_lyrics_raw()
                     if type(j.yrc) == "string" and j.yrc ~= "" then lines = parse_yrc(j.yrc) end
                     if #lines == 0 and type(j.lrc) == "string" and j.lrc ~= "" then lines = parse_lrc(j.lrc) end
                     if #lines > 0 then
-                        if type(j.tlyric) == "string" then attach_sub_lrc(lines, j.tlyric, "trans") end
+                        if type(j.tlyric) == "string" and (opts.translate_language == "chinese" or not j.tlyric:find("[\228-\233]")) then attach_sub_lrc(lines, j.tlyric, "trans") end
                         if type(j.romalrc) == "string" then attach_sub_lrc(lines, j.romalrc, "roma") end
                         mp.msg.info(string.format("Loaded %d remote NetEase lyric lines (karaoke=%s)", #lines, tostring(j.yrc ~= nil and j.yrc ~= "")))
                         toast("Loaded remote NetEase lyrics" .. (j.yrc and j.yrc ~= "" and " (karaoke)" or ""), 2)
@@ -1030,14 +1030,17 @@ local function render_frame()
                         "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b%d\\i%d\\bord0\\shad1\\blur%.1f\\1c%s\\1a&H%s&}%s",
                         line_align, line_x, y + lift, opts.font_name, line_fs, is_active and 1 or 0, (use_ctx and item.singer == "bg") and 1 or 0, is_active and 0 or blur, line_col, alpha, rendered_text
                     ))
-                    if is_active and opts.translate_lyrics and item.trans then
-                        table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", line_align, line_x, y + lift + math.floor(line_fs * 0.72), opts.font_name, math.floor(line_fs * 0.56), ass_escape(item.trans)))
-                    elseif is_active and opts.romanize_lyrics and item.roma then
+                    local sub_y = y + lift + math.floor(line_fs * 0.72)
+                    if is_active and opts.romanize_lyrics and item.roma then
                         local roma_rendered = ass_escape(item.roma)
                         if opts.karaoke_enabled and item.roma_words and #item.roma_words > 0 then
                             roma_rendered = karaoke_ass(item.roma_words, t, line_col)
                         end
-                        table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", line_align, line_x, y + lift + math.floor(line_fs * 0.72), opts.font_name, math.floor(line_fs * 0.56), roma_rendered))
+                        table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", line_align, line_x, sub_y, opts.font_name, math.floor(line_fs * 0.56), roma_rendered))
+                        sub_y = sub_y + math.floor(line_fs * 0.54)
+                    end
+                    if is_active and opts.translate_lyrics and item.trans then
+                        table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HC8DCE8&\\1a&H22&}%s", line_align, line_x, sub_y, opts.font_name, math.floor(line_fs * 0.54), ass_escape(item.trans)))
                     end
                 end
             end
