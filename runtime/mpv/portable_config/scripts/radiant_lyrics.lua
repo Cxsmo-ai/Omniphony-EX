@@ -841,7 +841,7 @@ local function is_audio_only()
     for _, tr in ipairs(tracks) do
         if tr.type == "audio" then
             has_audio = true
-        elseif tr.type == "video" and not tr.albumart then
+        elseif tr.type == "video" and not tr.albumart and not tr.image then
             return false
         end
     end
