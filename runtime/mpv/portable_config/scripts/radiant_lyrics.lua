@@ -99,6 +99,7 @@ local track_loaded_wall = 0
 local sync_pos = 0
 local sync_wall = 0
 local sync_paused = false
+local sync_core_idle = false
 local sync_speed = 1.0
 local track_title = ""
 local track_artist = ""
@@ -175,7 +176,8 @@ local function parse_timestamp(mm, ss, frac)
     return (tonumber(mm) or 0) * 60 + (tonumber(ss) or 0) + (tonumber("0." .. (frac or "0")) or 0)
 end
 
-local function parse_enhanced_words(text)
+local function parse_enhanced_words(text, offset_ms)
+    local off_s = (offset_ms or 0) / 1000.0
     local words, has_tags, pos = {}, false, 1
     while pos <= #text do
         local s, e, mm, ss, frac = text:find("<(%d+):(%d+)[%.%:](%d+)>", pos)
@@ -189,11 +191,11 @@ local function parse_enhanced_words(text)
         has_tags = true
         if s > pos then
             local pre = text:sub(pos, s - 1)
-            if pre ~= "" then table.insert(words, { time = parse_timestamp(mm, ss, frac), text = pre }) end
+            if pre ~= "" then table.insert(words, { time = parse_timestamp(mm, ss, frac) - off_s, text = pre }) end
         end
         local ns = text:find("<(%d+):(%d+)[%.%:](%d+)>", e + 1)
         local chunk = ns and text:sub(e + 1, ns - 1) or text:sub(e + 1)
-        table.insert(words, { time = parse_timestamp(mm, ss, frac), text = chunk })
+        table.insert(words, { time = parse_timestamp(mm, ss, frac) - off_s, text = chunk })
         pos = ns or (#text + 1)
     end
     return has_tags and words or nil
@@ -233,7 +235,7 @@ local function parse_lrc(raw)
             if #tags > 0 then
                 local clean_raw = strip_word_tags(rest):gsub("^%s+", ""):gsub("%s+$", "")
                 local singer, clean = extract_singer_tag(clean_raw)
-                local words = parse_enhanced_words(rest)
+                local words = parse_enhanced_words(rest, offset_ms)
                 for _, t in ipairs(tags) do
                     table.insert(parsed, { time = t, text = clean, singer = singer, words = words })
                 end
@@ -797,10 +799,16 @@ end
 local function get_synced_time()
     local raw_pos = mp.get_property_number("time-pos")
     local now_wall = mp.get_time()
-    if sync_wall == 0 then sync_pos = raw_pos or 0; sync_wall = now_wall end
+    if raw_pos ~= nil and (sync_wall == 0 or math.abs(raw_pos - sync_pos) > 0.001) then
+        sync_pos = raw_pos
+        sync_wall = now_wall
+    elseif sync_wall == 0 then
+        sync_pos = raw_pos or 0
+        sync_wall = now_wall
+    end
     local interp = sync_pos
-    if not sync_paused then
-        interp = sync_pos + clamp(now_wall - sync_wall, 0, 0.12) * (sync_speed or 1.0)
+    if not sync_paused and not sync_core_idle then
+        interp = sync_pos + clamp(now_wall - sync_wall, 0, 0.25) * (sync_speed or 1.0)
     end
     return interp - (mp.get_property_number("audio-delay") or 0) + (opts.lyrics_offset_ms / 1000.0)
 end
@@ -1458,6 +1466,7 @@ mp.add_key_binding("]", "rl-offset-plus", function() opts.lyrics_offset_ms = cla
 mp.observe_property("mouse-pos", "native", function() last_mouse_wall = mp.get_time() end)
 mp.observe_property("time-pos", "number", function(_, val) if val ~= nil then sync_pos = val; sync_wall = mp.get_time() end end)
 mp.observe_property("pause", "bool", function(_, val) sync_paused = (val == true); sync_wall = mp.get_time() end)
+mp.observe_property("core-idle", "bool", function(_, val) sync_core_idle = (val == true); sync_wall = mp.get_time() end)
 mp.observe_property("speed", "number", function(_, val) sync_speed = val or 1.0; sync_wall = mp.get_time() end)
 mp.register_event("seek", function() local val = mp.get_property_number("time-pos"); if val ~= nil then sync_pos = val; sync_wall = mp.get_time() end; render_frame() end)
 
@@ -1466,6 +1475,7 @@ mp.register_event("file-loaded", function()
     sync_pos = mp.get_property_number("time-pos") or 0
     sync_wall = track_loaded_wall
     sync_paused = mp.get_property_bool("pause") or false
+    sync_core_idle = mp.get_property_bool("core-idle") or false
     sync_speed = mp.get_property_number("speed") or 1.0
     load_lyrics_for_current_track()
     sync_kawarp_shader()
