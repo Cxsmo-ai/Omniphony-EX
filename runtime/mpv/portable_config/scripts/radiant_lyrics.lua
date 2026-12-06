@@ -28,6 +28,14 @@ local opts = {
     show_instrumental_dots = true,
     rising_words = true,
     syllable_ease = false,
+    karaoke_enabled = true,
+    karaoke_estimated_fallback = true,
+    karaoke_smooth_sweep = true,
+    karaoke_max_estimated_line_secs = 8.0,
+    karaoke_default_line_secs = 3.0,
+    karaoke_min_word_secs = 0.06,
+    karaoke_unsung_alpha = "77",
+    karaoke_unsung_color = "&H9A9A9A&",
     lyrics_offset_ms = 0,
     hide_ui_enabled = false,
     player_bar_visible = false,
@@ -308,7 +316,237 @@ local function fetch_http_text(url)
     return nil
 end
 
-local function load_lyrics_for_current_track()
+-- ─── Word-by-Word Synthesis, Normalization & Smooth Sweep ──────────────────
+local function utf8_chars(s)
+    local out = {}
+    for ch in tostring(s or ""):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        out[#out + 1] = ch
+    end
+    return out
+end
+
+local function utf8_codepoint(ch)
+    local a, b, c, d = ch:byte(1, 4)
+    if not a then return 0
+    elseif a < 128 then return a
+    elseif a < 224 and b then return (a - 192) * 64 + b - 128
+    elseif a < 240 and b and c then return (a - 224) * 4096 + (b - 128) * 64 + c - 128
+    elseif d then return (a - 240) * 262144 + (b - 128) * 4096 + (c - 128) * 64 + d - 128
+    end
+    return 0
+end
+
+local function is_cjk_char(ch)
+    local cp = utf8_codepoint(ch)
+    return (cp >= 0x3400 and cp <= 0x9FFF) or (cp >= 0x20000 and cp <= 0x3134F) or (cp >= 0x3040 and cp <= 0x30FF)
+end
+
+local function tokenize_lyrics(text)
+    local tokens, current = {}, ""
+    local function flush()
+        if current ~= "" then tokens[#tokens + 1] = current; current = "" end
+    end
+    for _, ch in ipairs(utf8_chars(text)) do
+        if ch:match("%s") then
+            if current ~= "" then
+                current = current .. ch
+                flush()
+            elseif #tokens > 0 then
+                tokens[#tokens] = tokens[#tokens] .. ch
+            else
+                current = current .. ch
+            end
+        elseif is_cjk_char(ch) then
+            flush()
+            tokens[#tokens + 1] = ch
+        else
+            current = current .. ch
+        end
+    end
+    flush()
+    return tokens
+end
+
+local function word_weight(text)
+    local clean = text:gsub("%s", ""):gsub("%p", "")
+    local chars = utf8_chars(clean)
+    if #chars == 0 then return 0.15 end
+    if #chars == 1 and is_cjk_char(chars[1]) then return 1.0 end
+    local vowels = 0
+    for _ in clean:lower():gmatch("[aeiouy]+") do vowels = vowels + 1 end
+    return math.max(0.65, #chars * 0.30 + vowels * 0.70)
+end
+
+local function synthesize_words(text, start_t, end_t)
+    local tokens = tokenize_lyrics(text)
+    local words, weights = {}, {}
+    local duration = math.max(0, end_t - start_t)
+    if #tokens == 0 or duration <= 0 then return words end
+    local min_dur = math.min(opts.karaoke_min_word_secs or 0.06, duration / #tokens)
+    local remaining = duration - min_dur * #tokens
+    local total_weight = 0
+    for i, token in ipairs(tokens) do
+        weights[i] = word_weight(token)
+        total_weight = total_weight + weights[i]
+    end
+    local cursor = start_t
+    for i, token in ipairs(tokens) do
+        local dur = min_dur + (total_weight > 0 and (remaining * weights[i] / total_weight) or 0)
+        if i == #tokens then dur = math.max(0, end_t - cursor) end
+        words[#words + 1] = { text = token, time = cursor, dur = dur, estimated = true }
+        cursor = cursor + dur
+    end
+    return words
+end
+
+local function next_distinct_time(items, index)
+    local t = items[index].time
+    for j = index + 1, #items do
+        if items[j].time > t + 0.001 then return items[j].time end
+    end
+    return nil
+end
+
+local function normalize_singer_words(item)
+    if not item.words or #item.words == 0 then return end
+    local full = {}
+    for _, w in ipairs(item.words) do full[#full + 1] = w.text end
+    local raw = table.concat(full)
+    local singer, clean = extract_singer_tag(raw)
+    if not singer then return end
+    item.singer = item.singer or singer
+    item.text = clean
+    local remove = #raw - #clean
+    local filtered = {}
+    for _, w in ipairs(item.words) do
+        local wt = w.text
+        if remove >= #wt then
+            remove = remove - #wt
+        else
+            if remove > 0 then wt = wt:sub(remove + 1); remove = 0 end
+            if wt ~= "" then
+                filtered[#filtered + 1] = { text = wt, time = w.time, dur = w.dur, estimated = w.estimated }
+            end
+        end
+    end
+    item.words = filtered
+end
+
+local function finalize_karaoke(items, media_duration)
+    local stats = { native = 0, estimated = 0, untimed = 0 }
+    for i, item in ipairs(items) do
+        normalize_singer_words(item)
+        local start_t = item.time
+        local next_t = next_distinct_time(items, i)
+        local end_t
+        if item.dur and item.dur > 0 then
+            end_t = start_t + item.dur
+        elseif next_t then
+            end_t = math.min(next_t, start_t + (opts.karaoke_max_estimated_line_secs or 8.0))
+        else
+            end_t = start_t + (opts.karaoke_default_line_secs or 3.0)
+        end
+        if not item.dur and media_duration and media_duration > start_t then
+            end_t = math.min(end_t, media_duration)
+        end
+        end_t = math.max(start_t, end_t)
+        item.end_time = end_t
+
+        if item.words and #item.words > 0 and item.timing_source ~= "estimated" then
+            item.timing_source = item.timing_source or "native"
+            for wi, w in ipairs(item.words) do
+                local following = item.words[wi + 1]
+                if not w.dur or w.dur <= 0 then
+                    local w_end = following and following.time or end_t
+                    w.dur = math.max(0, w_end - w.time)
+                end
+                item.end_time = math.max(item.end_time, w.time + w.dur)
+            end
+            stats.native = stats.native + 1
+        elseif opts.karaoke_estimated_fallback and item.text and item.text:match("%S") and item.timing_source ~= "estimated" then
+            item.words = synthesize_words(item.text, start_t, end_t)
+            item.timing_source = "estimated"
+            stats.estimated = stats.estimated + 1
+        elseif item.timing_source == "estimated" then
+            stats.estimated = stats.estimated + 1
+        else
+            stats.untimed = stats.untimed + 1
+        end
+
+        if item.roma and item.roma ~= item.text and not item.roma_words then
+            item.roma_words = synthesize_words(item.roma, start_t, item.end_time)
+            item.roma_timing_source = "estimated"
+        end
+    end
+    mp.msg.info(string.format("KARAOKE_READY native=%d estimated=%d untimed=%d", stats.native, stats.estimated, stats.untimed))
+    return items
+end
+
+local function word_progress(word, t)
+    local dur = word.dur or 0
+    if dur <= 0 then return (t >= word.time) and 1 or 0 end
+    return clamp((t - word.time) / dur, 0, 1)
+end
+
+local function mix_number(a, b, p)
+    return math.floor(a + (b - a) * p + 0.5)
+end
+
+local function mix_ass_color(from_c, to_c, p)
+    local a = tonumber(tostring(from_c):match("&H(%x+)&"), 16) or 0x9A9A9A
+    local b = tonumber(tostring(to_c):match("&H(%x+)&"), 16) or 0xFFFFFF
+    local blue = mix_number(math.floor(a / 65536) % 256, math.floor(b / 65536) % 256, p)
+    local green = mix_number(math.floor(a / 256) % 256, math.floor(b / 256) % 256, p)
+    local red = mix_number(a % 256, b % 256, p)
+    return string.format("&H%02X%02X%02X&", blue, green, red)
+end
+
+local function karaoke_ass(words, t, sung_color)
+    local parts = {}
+    local dim_color = opts.karaoke_unsung_color or "&H9A9A9A&"
+    local dim_alpha = tonumber(opts.karaoke_unsung_alpha or "77", 16) or 0x77
+    for _, w in ipairs(words or {}) do
+        local p = word_progress(w, t)
+        if p <= 0 or p >= 1 or not opts.karaoke_smooth_sweep then
+            local active = p >= 1 or (p > 0 and not opts.karaoke_smooth_sweep)
+            parts[#parts + 1] = string.format("{\\1c%s\\1a&H%02X&}%s", active and sung_color or dim_color, active and 0 or dim_alpha, ass_escape(w.text))
+        else
+            local chars = utf8_chars(w.text)
+            local count = #chars
+            for ci, ch in ipairs(chars) do
+                local cp = clamp(p * count - ci + 1, 0, 1)
+                local col = mix_ass_color(dim_color, sung_color, cp)
+                local alpha = mix_number(dim_alpha, 0, cp)
+                parts[#parts + 1] = string.format("{\\1c%s\\1a&H%02X&}%s", col, alpha, ass_escape(ch))
+            end
+        end
+    end
+    return table.concat(parts)
+end
+
+local function glow_ass(words, t, sung_color, glow_opacity_pct)
+    local parts = {}
+    local sung_alpha = math.floor(clamp(100 - glow_opacity_pct, 0, 100) * 2.55 + 0.5)
+    for _, w in ipairs(words or {}) do
+        local p = word_progress(w, t)
+        if p <= 0 then
+            parts[#parts + 1] = string.format("{\\1c%s\\1a&HFF&}%s", sung_color, ass_escape(w.text))
+        elseif p >= 1 or not opts.karaoke_smooth_sweep then
+            parts[#parts + 1] = string.format("{\\1c%s\\1a&H%02X&}%s", sung_color, sung_alpha, ass_escape(w.text))
+        else
+            local chars = utf8_chars(w.text)
+            local count = #chars
+            for ci, ch in ipairs(chars) do
+                local cp = clamp(p * count - ci + 1, 0, 1)
+                local alpha = mix_number(255, sung_alpha, cp)
+                parts[#parts + 1] = string.format("{\\1c%s\\1a&H%02X&}%s", sung_color, alpha, ass_escape(ch))
+            end
+        end
+    end
+    return table.concat(parts)
+end
+
+local function load_lyrics_raw()
     lines = {}
     active_idx = 0
     local path = mp.get_property("path") or ""
@@ -322,11 +560,17 @@ local function load_lyrics_for_current_track()
 
     if path ~= "" and not path:match("^https?://") then
         local stem = path:match("^(.*)%.[a-zA-Z0-9]+$") or path
-        for _, ext in ipairs({ ".elrc", ".lrc", ".LRC" }) do
-            local txt = read_file_text(stem .. ext)
+        for _, spec in ipairs({
+            { ext = ".yrc", parser = parse_yrc },
+            { ext = ".krc", parser = parse_yrc },
+            { ext = ".elrc", parser = parse_lrc },
+            { ext = ".lrc", parser = parse_lrc },
+            { ext = ".LRC", parser = parse_lrc },
+        }) do
+            local txt = read_file_text(stem .. spec.ext)
             if txt then
-                lines = parse_lrc(txt)
-                if #lines > 0 then toast("Loaded sidecar " .. ext, 2); return end
+                lines = spec.parser(txt)
+                if #lines > 0 then toast("Loaded sidecar " .. spec.ext, 2); return end
             end
         end
     end
@@ -383,6 +627,11 @@ local function load_lyrics_for_current_track()
             end
         end
     end
+end
+
+local function load_lyrics_for_current_track()
+    load_lyrics_raw()
+    lines = finalize_karaoke(lines, mp.get_property_number("duration"))
 end
 
 -- ─── Animated Cover Art Engine ──────────────────────────────────────────────
@@ -658,30 +907,30 @@ local function render_frame()
                         if opts.lyrics_glow_enabled and not opts.performance_mode then blur = math.max(1, opts.text_glow / 18) end
                     end
 
-                    if is_active and opts.bubbled_lyrics then
-                        local bw = math.min(W - 180, math.max(260, #item.text * fs * 0.56 + 44))
-                        local bh = fs + 22
-                        local bx = is_radiant and (x_pos - 18) or (x_pos - bw / 2)
-                        table.insert(ass_lines, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&HFFFFFF&\\1a&HD8&}%s{\\p0}", rounded_rect_path(bx, y + lift - bh / 2, bw, bh, 14)))
-                    end
-                    if is_active and opts.lyrics_glow_enabled and opts.text_glow > 0 and not opts.performance_mode then
-                        table.insert(ass_lines, string.format(
-                            "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b1\\bord0\\shad0\\blur%.1f\\1c&HFFFFFF&\\1a&H%s&}%s",
-                            align, x_pos, y + lift, opts.font_name, fs, blur + 4, alpha_hex(clamp(opts.text_glow, 10, 75)), ass_escape(item.text)
-                        ))
-                    end
                     local line_align = (item.singer == "v2") and 6 or align
                     local line_x = (item.singer == "v2") and (W - 110) or x_pos
                     local line_col = (item.singer == "v2") and "&HFFD6A5&" or "&HFFFFFF&"
                     local line_fs = (item.singer == "bg") and math.floor(fs * 0.80) or fs
+
+                    if is_active and opts.bubbled_lyrics then
+                        local bw = math.min(W - 180, math.max(260, #utf8_chars(item.text) * line_fs * 0.56 + 44))
+                        local bh = line_fs + 22
+                        local bx = (line_align == 6) and (line_x - bw + 18) or (is_radiant and (line_x - 18) or (line_x - bw / 2))
+                        table.insert(ass_lines, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&HFFFFFF&\\1a&HD8&}%s{\\p0}", rounded_rect_path(bx, y + lift - bh / 2, bw, bh, 14)))
+                    end
                     local rendered_text = ass_escape(item.text)
-                    if is_active and item.words and #item.words > 0 then
-                        local parts = {}
-                        for _, w in ipairs(item.words) do
-                            local sung = (t >= w.time)
-                            table.insert(parts, string.format("{\\1c%s\\1a%s}%s", sung and line_col or "&HBBBBBB&", sung and "&H00&" or "&H55&", ass_escape(w.text)))
-                        end
-                        rendered_text = table.concat(parts)
+                    local glow_text = ass_escape(item.text)
+                    local has_words = is_active and opts.karaoke_enabled and item.words and #item.words > 0
+                    if has_words then
+                        rendered_text = karaoke_ass(item.words, t, line_col)
+                        glow_text = glow_ass(item.words, t, line_col, clamp(opts.text_glow, 10, 75))
+                    end
+                    if is_active and opts.lyrics_glow_enabled and opts.text_glow > 0 and not opts.performance_mode then
+                        table.insert(ass_lines, string.format(
+                            "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b1\\bord0\\shad0\\blur%.1f\\1c%s\\1a&H%s&}%s",
+                            line_align, line_x, y + lift, opts.font_name, line_fs, blur + 4, line_col,
+                            has_words and "00" or alpha_hex(clamp(opts.text_glow, 10, 75)), glow_text
+                        ))
                     end
                     table.insert(ass_lines, string.format(
                         "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b%d\\i%d\\bord0\\shad1\\blur%.1f\\1c%s\\1a&H%s&}%s",
@@ -691,25 +940,8 @@ local function render_frame()
                         table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", line_align, line_x, y + lift + math.floor(line_fs * 0.72), opts.font_name, math.floor(line_fs * 0.56), ass_escape(item.trans)))
                     elseif is_active and opts.romanize_lyrics and item.roma then
                         local roma_rendered = ass_escape(item.roma)
-                        if item.roma_words and #item.roma_words > 0 then
-                            local rparts = {}
-                            for _, rw in ipairs(item.roma_words) do
-                                local rcol = (t >= rw.time) and line_col or "&HA0A0A0&"
-                                table.insert(rparts, string.format("{\\1c%s}%s", rcol, ass_escape(rw.text)))
-                            end
-                            roma_rendered = table.concat(rparts)
-                        elseif item.words and #item.words > 0 then
-                            local rtokens = {}
-                            for tok in item.roma:gmatch("%S+") do table.insert(rtokens, tok) end
-                            if #rtokens > 0 then
-                                local rparts = {}
-                                for wi, tok in ipairs(rtokens) do
-                                    local wref = item.words[math.min(wi, #item.words)]
-                                    local rcol = (wref and t >= wref.time) and line_col or "&HA0A0A0&"
-                                    table.insert(rparts, string.format("{\\1c%s}%s", rcol, ass_escape(tok .. (wi < #rtokens and " " or ""))))
-                                end
-                                roma_rendered = table.concat(rparts)
-                            end
+                        if opts.karaoke_enabled and item.roma_words and #item.roma_words > 0 then
+                            roma_rendered = karaoke_ass(item.roma_words, t, line_col)
                         end
                         table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", line_align, line_x, y + lift + math.floor(line_fs * 0.72), opts.font_name, math.floor(line_fs * 0.56), roma_rendered))
                     end
