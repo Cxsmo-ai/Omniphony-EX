@@ -17,7 +17,7 @@ local opts = {
     blur_inactive = true,
     context_aware_lyrics = true,
     bubbled_lyrics = true,
-    romanize_lyrics = false,
+    romanize_lyrics = true,
     translate_lyrics = false,
     translate_language = "english",
     lyrics_api = true,
@@ -210,10 +210,11 @@ local function parse_lrc(raw)
                 rest = tail
             end
             if #tags > 0 then
-                local clean = strip_word_tags(rest):gsub("^%s+", ""):gsub("%s+$", "")
+                local clean_raw = strip_word_tags(rest):gsub("^%s+", ""):gsub("%s+$", "")
+                local singer, clean = extract_singer_tag(clean_raw)
                 local words = parse_enhanced_words(rest)
                 for _, t in ipairs(tags) do
-                    table.insert(parsed, { time = t, text = clean, words = words })
+                    table.insert(parsed, { time = t, text = clean, singer = singer, words = words })
                 end
             end
         end
@@ -231,6 +232,14 @@ local function parse_lrc(raw)
     return merged
 end
 
+local function extract_singer_tag(text)
+    local singer, rest = text:match("^%s*(v%d+):%s*(.*)$")
+    if singer then return singer, rest end
+    local bg = text:match("^%s*%[bg%]%s*(.*)$") or text:match("^%s*bg:%s*(.*)$")
+    if bg then return "bg", bg end
+    return nil, text
+end
+
 local function parse_yrc(raw)
     if not raw or raw == "" then return {} end
     local parsed = {}
@@ -240,15 +249,22 @@ local function parse_yrc(raw)
             local words, full, pos = {}, {}, 1
             while pos <= #rest do
                 local s, e, ws, wd = rest:find("%((%d+),(%d+),%d+%)", pos)
+                local is_krc = false
+                if not s then
+                    s, e, ws, wd = rest:find("<(%d+),(%d+),%d+>", pos)
+                    is_krc = true
+                end
                 if not s then break end
-                local ns = rest:find("%(%d+,%d+,%d+%)", e + 1)
+                local ns = is_krc and rest:find("<%d+,%d+,%d+>", e + 1) or rest:find("%(%d+,%d+,%d+%)", e + 1)
                 local wtxt = ns and rest:sub(e + 1, ns - 1) or rest:sub(e + 1)
-                table.insert(words, { time = tonumber(ws) / 1000.0, dur = (tonumber(wd) or 0) / 1000.0, text = wtxt })
+                local w_abs_ms = is_krc and (tonumber(ls) + tonumber(ws)) or tonumber(ws)
+                table.insert(words, { time = w_abs_ms / 1000.0, dur = (tonumber(wd) or 0) / 1000.0, text = wtxt })
                 table.insert(full, wtxt)
                 pos = ns or (#rest + 1)
             end
-            local text = table.concat(full):gsub("^%s+", ""):gsub("%s+$", "")
-            table.insert(parsed, { time = tonumber(ls) / 1000.0, dur = (tonumber(ld) or 0) / 1000.0, text = text, words = #words > 0 and words or nil })
+            local raw_txt = table.concat(full):gsub("^%s+", ""):gsub("%s+$", "")
+            local singer, text = extract_singer_tag(raw_txt)
+            table.insert(parsed, { time = tonumber(ls) / 1000.0, dur = (tonumber(ld) or 0) / 1000.0, text = text, singer = singer, words = #words > 0 and words or nil })
         end
     end
     table.sort(parsed, function(a, b) return a.time < b.time end)
@@ -264,7 +280,10 @@ local function attach_sub_lrc(base_lines, sub_raw, field)
                 local d = math.abs(b.time - s.time)
                 if d < best_d then best_d = d; best_i = i end
             end
-            if best_i and not base_lines[best_i][field] then base_lines[best_i][field] = s.text end
+            if best_i then
+                if not base_lines[best_i][field] then base_lines[best_i][field] = s.text end
+                if field == "roma" and s.words then base_lines[best_i].roma_words = s.words end
+            end
         end
     end
 end
@@ -651,23 +670,48 @@ local function render_frame()
                             align, x_pos, y + lift, opts.font_name, fs, blur + 4, alpha_hex(clamp(opts.text_glow, 10, 75)), ass_escape(item.text)
                         ))
                     end
+                    local line_align = (item.singer == "v2") and 6 or align
+                    local line_x = (item.singer == "v2") and (W - 110) or x_pos
+                    local line_col = (item.singer == "v2") and "&HFFD6A5&" or "&HFFFFFF&"
+                    local line_fs = (item.singer == "bg") and math.floor(fs * 0.80) or fs
                     local rendered_text = ass_escape(item.text)
                     if is_active and item.words and #item.words > 0 then
                         local parts = {}
                         for _, w in ipairs(item.words) do
                             local sung = (t >= w.time)
-                            table.insert(parts, string.format("{\\1c%s\\1a%s}%s", sung and "&HFFFFFF&" or "&HBBBBBB&", sung and "&H00&" or "&H55&", ass_escape(w.text)))
+                            table.insert(parts, string.format("{\\1c%s\\1a%s}%s", sung and line_col or "&HBBBBBB&", sung and "&H00&" or "&H55&", ass_escape(w.text)))
                         end
                         rendered_text = table.concat(parts)
                     end
                     table.insert(ass_lines, string.format(
-                        "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b%d\\bord0\\shad1\\blur%.1f\\1c&HFFFFFF&\\1a&H%s&}%s",
-                        align, x_pos, y + lift, opts.font_name, fs, is_active and 1 or 0, is_active and 0 or blur, alpha, rendered_text
+                        "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b%d\\i%d\\bord0\\shad1\\blur%.1f\\1c%s\\1a&H%s&}%s",
+                        line_align, line_x, y + lift, opts.font_name, line_fs, is_active and 1 or 0, (item.singer == "bg") and 1 or 0, is_active and 0 or blur, line_col, alpha, rendered_text
                     ))
                     if is_active and opts.translate_lyrics and item.trans then
-                        table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", align, x_pos, y + lift + math.floor(fs * 0.72), opts.font_name, math.floor(fs * 0.56), ass_escape(item.trans)))
+                        table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", line_align, line_x, y + lift + math.floor(line_fs * 0.72), opts.font_name, math.floor(line_fs * 0.56), ass_escape(item.trans)))
                     elseif is_active and opts.romanize_lyrics and item.roma then
-                        table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", align, x_pos, y + lift + math.floor(fs * 0.72), opts.font_name, math.floor(fs * 0.56), ass_escape(item.roma)))
+                        local roma_rendered = ass_escape(item.roma)
+                        if item.roma_words and #item.roma_words > 0 then
+                            local rparts = {}
+                            for _, rw in ipairs(item.roma_words) do
+                                local rcol = (t >= rw.time) and line_col or "&HA0A0A0&"
+                                table.insert(rparts, string.format("{\\1c%s}%s", rcol, ass_escape(rw.text)))
+                            end
+                            roma_rendered = table.concat(rparts)
+                        elseif item.words and #item.words > 0 then
+                            local rtokens = {}
+                            for tok in item.roma:gmatch("%S+") do table.insert(rtokens, tok) end
+                            if #rtokens > 0 then
+                                local rparts = {}
+                                for wi, tok in ipairs(rtokens) do
+                                    local wref = item.words[math.min(wi, #item.words)]
+                                    local rcol = (wref and t >= wref.time) and line_col or "&HA0A0A0&"
+                                    table.insert(rparts, string.format("{\\1c%s}%s", rcol, ass_escape(tok .. (wi < #rtokens and " " or ""))))
+                                end
+                                roma_rendered = table.concat(rparts)
+                            end
+                        end
+                        table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", line_align, line_x, y + lift + math.floor(line_fs * 0.72), opts.font_name, math.floor(line_fs * 0.56), roma_rendered))
                     end
                 end
             end
