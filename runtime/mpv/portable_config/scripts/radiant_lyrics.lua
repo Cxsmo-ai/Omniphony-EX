@@ -12,7 +12,8 @@ local opts = {
     lyrics_enabled = true,
     lyrics_glow_enabled = true,
     text_glow = 30,
-    lyrics_style = 2,            -- 0 = Classic, 1 = Modern, 2 = Radiant
+    lyrics_style = 2,            -- 0 = Line, 1 = Word, 2 = Syllable (Settings.tsx)
+    lyrics_alignment = 0,        -- 0 = Radiant (Left), 1 = Classic (Center)
     lyrics_font_size = 100,      -- percentage (50..200)
     blur_inactive = true,
     context_aware_lyrics = true,
@@ -41,9 +42,11 @@ local opts = {
     player_bar_visible = false,
     quality_progress_color = true,
     integrated_seek_bar = false,
-    floating_player_bar = false,
-    player_bar_radius = 0,
-    player_bar_spacing = 0,
+    floating_player_bar = true,
+    progress_pill = true,
+    one_handed_mode = false,
+    player_bar_radius = 5,
+    player_bar_spacing = 10,
     player_bar_blur = true,
     player_bar_blur_amount = 15,
     player_bar_tint_enabled = true,
@@ -55,7 +58,7 @@ local opts = {
     cover_transitions = true,
     cover_transition_secs = 3,
     cover_follow_crossfade = true,
-    backdrop_style = 0,          -- 0 = Dynamic, 1 = Blur, 2 = Solid
+    backdrop_style = 0,          -- 0 = Kawarp, 1 = Aurora/Blur, 2 = Solid
     backdrop_playback_reactive = true,
     cover_everywhere = true,
     performance_mode = false,
@@ -68,6 +71,8 @@ local opts = {
     backdrop_dithering = 15,
     backdrop_scale = 100,
     backdrop_darken = 80,
+    backdrop_tint_intensity = 15,
+    schema_version = 2,
     lrc_url = "",
     font_name = "Segoe UI",
 }
@@ -501,14 +506,28 @@ local function mix_ass_color(from_c, to_c, p)
     return string.format("&H%02X%02X%02X&", blue, green, red)
 end
 
+local function smoothstep01(p)
+    p = clamp(p, 0, 1)
+    return p * p * (3 - 2 * p)
+end
+
+local function effective_word_progress(word, t)
+    local dur = word.dur or 0
+    if dur <= 0 then return (t >= word.time) and 1 or 0 end
+    local p = clamp((t - word.time) / dur, 0, 1)
+    return opts.syllable_ease and smoothstep01(p) or p
+end
+
 local function karaoke_ass(words, t, sung_color)
     local parts = {}
     local dim_color = opts.karaoke_unsung_color or "&H9A9A9A&"
     local dim_alpha = tonumber(opts.karaoke_unsung_alpha or "77", 16) or 0x77
+    local use_sweep = (opts.lyrics_style == 2) and opts.karaoke_smooth_sweep and (opts.syllable_look ~= "Legacy")
+    local is_word_step = (opts.lyrics_style == 1) or (opts.syllable_look == "Legacy")
     for _, w in ipairs(words or {}) do
-        local p = word_progress(w, t)
-        if p <= 0 or p >= 1 or not opts.karaoke_smooth_sweep then
-            local active = p >= 1 or (p > 0 and not opts.karaoke_smooth_sweep)
+        local p = effective_word_progress(w, t)
+        if p <= 0 or p >= 1 or not use_sweep then
+            local active = p >= 1 or (p > 0 and (is_word_step or not use_sweep))
             parts[#parts + 1] = string.format("{\\1c%s\\1a&H%02X&}%s", active and sung_color or dim_color, active and 0 or dim_alpha, ass_escape(w.text))
         else
             local chars = utf8_chars(w.text)
@@ -527,11 +546,12 @@ end
 local function glow_ass(words, t, sung_color, glow_opacity_pct)
     local parts = {}
     local sung_alpha = math.floor(clamp(100 - glow_opacity_pct, 0, 100) * 2.55 + 0.5)
+    local use_sweep = (opts.lyrics_style == 2) and opts.karaoke_smooth_sweep and (opts.syllable_look ~= "Legacy")
     for _, w in ipairs(words or {}) do
-        local p = word_progress(w, t)
+        local p = effective_word_progress(w, t)
         if p <= 0 then
             parts[#parts + 1] = string.format("{\\1c%s\\1a&HFF&}%s", sung_color, ass_escape(w.text))
-        elseif p >= 1 or not opts.karaoke_smooth_sweep then
+        elseif p >= 1 or not use_sweep then
             parts[#parts + 1] = string.format("{\\1c%s\\1a&H%02X&}%s", sung_color, sung_alpha, ass_escape(w.text))
         else
             local chars = utf8_chars(w.text)
@@ -683,19 +703,22 @@ local TABS = {
     {
         name = "Lyrics",
         items = {
-            { key = "lyrics_enabled",         label = "Lyrics Overlay",           kind = "bool" },
-            { key = "lyrics_style",           label = "Lyrics Style",             kind = "enum", choices = { [0] = "Classic", [1] = "Modern", [2] = "Radiant" }, min = 0, max = 2 },
-            { key = "lyrics_font_size",       label = "Font Size (%)",            kind = "int",  step = 10, min = 50, max = 200 },
-            { key = "lyrics_glow_enabled",    label = "Text Glow",                kind = "bool" },
-            { key = "text_glow",              label = "Glow Intensity",           kind = "int",  step = 5,  min = 0,  max = 100 },
-            { key = "blur_inactive",          label = "Blur Inactive Lines",      kind = "bool" },
-            { key = "context_aware_lyrics",   label = "Context-Aware Fade",       kind = "bool" },
-            { key = "bubbled_lyrics",         label = "Bubbled Active Line",      kind = "bool" },
-            { key = "rising_words",           label = "Rising Words",             kind = "bool" },
-            { key = "show_instrumental_dots", label = "Instrumental Dots",        kind = "bool" },
-            { key = "syllable_look",          label = "Syllable Look",            kind = "str_enum", choices = { "Standard", "Legacy" } },
-            { key = "syllable_ease",          label = "Syllable Ease",            kind = "bool" },
-            { key = "lyrics_offset_ms",       label = "Lyrics Offset (ms)",       kind = "int",  step = 25, min = -5000, max = 5000 },
+            { key = "lyrics_enabled",             label = "Lyrics Overlay",           kind = "bool" },
+            { key = "lyrics_style",               label = "Lyrics Style",             kind = "enum", choices = { [0] = "Line", [1] = "Word", [2] = "Syllable" }, min = 0, max = 2 },
+            { key = "lyrics_alignment",           label = "Lyrics Alignment",         kind = "enum", choices = { [0] = "Radiant (Left)", [1] = "Classic (Center)" }, min = 0, max = 1 },
+            { key = "lyrics_font_size",           label = "Font Size (%)",            kind = "int",  step = 5,  min = 50,  max = 200 },
+            { key = "lyrics_glow_enabled",        label = "Lyrics Glow Effect",       kind = "bool" },
+            { key = "text_glow",                  label = "Text Glow",                kind = "int",  step = 5,  min = 0,   max = 100 },
+            { key = "blur_inactive",              label = "Blur Inactive",            kind = "bool" },
+            { key = "context_aware_lyrics",       label = "Context Aware Lyrics",     kind = "bool" },
+            { key = "bubbled_lyrics",             label = "Bubbled Lyrics",           kind = "bool" },
+            { key = "rising_words",               label = "Rising Words",             kind = "bool" },
+            { key = "show_instrumental_dots",     label = "Instrumental Dots",        kind = "bool" },
+            { key = "syllable_look",              label = "Syllable Look",            kind = "str_enum", choices = { "Standard", "Legacy" } },
+            { key = "syllable_ease",              label = "Syllable Ease",            kind = "bool" },
+            { key = "karaoke_smooth_sweep",       label = "Smooth Syllable Sweep",    kind = "bool" },
+            { key = "karaoke_estimated_fallback", label = "Synthesize LRC Words",     kind = "bool" },
+            { key = "lyrics_offset_ms",           label = "Lyrics Offset (ms)",       kind = "int",  step = 25, min = -5000, max = 5000 },
         },
     },
     {
@@ -704,49 +727,53 @@ local TABS = {
             { key = "translate_lyrics",       label = "Translate Lyrics",         kind = "bool" },
             { key = "translate_language",     label = "Translate Language",       kind = "str_enum", choices = { "english", "spanish", "french", "german", "portuguese", "italian", "russian", "japanese", "korean", "chinese" } },
             { key = "romanize_lyrics",        label = "Romanize Lyrics",          kind = "bool" },
-            { key = "lyrics_api",             label = "Online Lyrics API",        kind = "bool" },
-            { key = "allow_ai",               label = "Allow AI Features",        kind = "bool" },
-            { key = "radiant_ai",             label = "Radiant AI Sync",          kind = "bool" },
-            { key = "toast_level",            label = "Toast Notifications",      kind = "enum", choices = { [0] = "None", [1] = "Errors", [2] = "All" }, min = 0, max = 2 },
+            { key = "lyrics_api",             label = "Lyrics API",               kind = "bool" },
+            { key = "allow_ai",               label = "AI Features",              kind = "bool" },
+            { key = "radiant_ai",             label = "Radiant AI",               kind = "bool" },
+            { key = "toast_level",            label = "Toasts",                   kind = "enum", choices = { [0] = "None", [1] = "Errors", [2] = "All" }, min = 0, max = 2 },
         },
     },
     {
-        name = "Cover & Backdrop",
+        name = "Cover & Kawarp",
         items = {
-            { key = "backdrop_enabled",           label = "Backdrop Enabled",         kind = "bool" },
-            { key = "backdrop_style",             label = "Backdrop Style",           kind = "enum", choices = { [0] = "Dynamic", [1] = "Blur", [2] = "Solid" }, min = 0, max = 2 },
-            { key = "animated_artwork",           label = "Animated Cover Art",       kind = "bool" },
-            { key = "animated_artwork_fps",       label = "Artwork FPS",              kind = "int",  step = 5,  min = 5,   max = 60 },
+            { key = "backdrop_enabled",           label = "Custom Backdrop",          kind = "bool" },
+            { key = "backdrop_style",             label = "Backdrop Style",           kind = "enum", choices = { [0] = "Kawarp", [1] = "Aurora", [2] = "Solid" }, min = 0, max = 2 },
+            { key = "animated_artwork",           label = "Animated Artwork",         kind = "bool" },
+            { key = "animated_artwork_fps",       label = "Animated Artwork FPS",     kind = "int",  step = 1,  min = 1,   max = 25 },
             { key = "cover_transitions",          label = "Cover Transitions",        kind = "bool" },
-            { key = "cover_transition_secs",      label = "Transition Secs",          kind = "int",  step = 1,  min = 1,   max = 10 },
+            { key = "cover_transition_secs",      label = "Transition Duration (s)",  kind = "int",  step = 1,  min = 1,   max = 15 },
             { key = "cover_follow_crossfade",     label = "Follow Crossfade",         kind = "bool" },
-            { key = "cover_everywhere",           label = "Cover Everywhere (Zoom)",  kind = "bool" },
+            { key = "cover_everywhere",           label = "Cover Everywhere",         kind = "bool" },
             { key = "backdrop_playback_reactive", label = "Playback Reactive",        kind = "bool" },
             { key = "backdrop_opacity",           label = "Backdrop Opacity (%)",     kind = "int",  step = 5,  min = 0,   max = 100 },
-            { key = "backdrop_darken",            label = "Backdrop Darken (%)",      kind = "int",  step = 5,  min = 0,   max = 100 },
-            { key = "backdrop_warp",              label = "Backdrop Warp",            kind = "int",  step = 10, min = 0,   max = 200 },
-            { key = "backdrop_blur_passes",       label = "Backdrop Blur Passes",     kind = "int",  step = 1,  min = 1,   max = 12 },
-            { key = "backdrop_speed",             label = "Animation Speed",          kind = "int",  step = 25, min = 25,  max = 400 },
-            { key = "backdrop_contrast",          label = "Backdrop Contrast",        kind = "int",  step = 5,  min = 50,  max = 200 },
-            { key = "backdrop_saturation",        label = "Backdrop Saturation",      kind = "int",  step = 5,  min = 50,  max = 200 },
-            { key = "backdrop_dithering",         label = "Backdrop Dithering",       kind = "int",  step = 5,  min = 0,   max = 50 },
-            { key = "backdrop_scale",             label = "Backdrop Scale (%)",       kind = "int",  step = 10, min = 50,  max = 200 },
+            { key = "backdrop_darken",            label = "Auto Darken Covers (%)",   kind = "int",  step = 5,  min = 0,   max = 100 },
+            { key = "backdrop_warp",              label = "Warp Intensity (%)",       kind = "int",  step = 5,  min = 0,   max = 100 },
+            { key = "backdrop_blur_passes",       label = "Blur Passes",              kind = "int",  step = 1,  min = 1,   max = 40 },
+            { key = "backdrop_speed",             label = "Animation Speed (%)",      kind = "int",  step = 5,  min = 0,   max = 500 },
+            { key = "backdrop_contrast",          label = "Contrast (%)",             kind = "int",  step = 5,  min = 0,   max = 300 },
+            { key = "backdrop_saturation",        label = "Saturation (%)",           kind = "int",  step = 5,  min = 0,   max = 400 },
+            { key = "backdrop_scale",             label = "Backdrop Scale (%)",       kind = "int",  step = 5,  min = 10,  max = 400 },
+            { key = "backdrop_dithering",         label = "Dithering",                kind = "int",  step = 1,  min = 0,   max = 100 },
+            { key = "backdrop_tint_intensity",    label = "Tint Intensity (%)",       kind = "int",  step = 5,  min = 0,   max = 100 },
         },
     },
     {
         name = "Player Bar & UI",
         items = {
-            { key = "player_bar_visible",      label = "Floating Player Bar",      kind = "bool" },
-            { key = "floating_player_bar",     label = "Detached Floating Bar",    kind = "bool" },
+            { key = "player_bar_visible",      label = "Player Bar Visible",       kind = "bool" },
+            { key = "floating_player_bar",     label = "Floating Player Bar",      kind = "bool" },
             { key = "integrated_seek_bar",     label = "Integrated Seek Bar",      kind = "bool" },
-            { key = "quality_progress_color",  label = "Quality Progress Color",   kind = "bool" },
-            { key = "player_bar_radius",       label = "Bar Corner Radius",        kind = "int",  step = 1,  min = 0,  max = 24 },
-            { key = "player_bar_spacing",      label = "Bar Bottom Spacing",       kind = "int",  step = 2,  min = 0,  max = 40 },
-            { key = "player_bar_blur",         label = "Bar Blur",                 kind = "bool" },
-            { key = "player_bar_blur_amount",  label = "Bar Blur Amount",          kind = "int",  step = 2,  min = 0,  max = 40 },
-            { key = "player_bar_tint_enabled", label = "Bar Tint Enabled",         kind = "bool" },
-            { key = "player_bar_tint",         label = "Bar Tint Strength",        kind = "int",  step = 5,  min = 0,  max = 80 },
-            { key = "hide_ui_enabled",         label = "Auto-Hide Controls",       kind = "bool" },
+            { key = "progress_pill",           label = "Progress Pill",            kind = "bool" },
+            { key = "quality_progress_color",  label = "Quality Seeker Color",     kind = "bool" },
+            { key = "one_handed_mode",         label = "One-Handed Controls",      kind = "bool" },
+            { key = "player_bar_radius",       label = "Bar Corner Radius",        kind = "int",  step = 2,  min = 0,   max = 50 },
+            { key = "player_bar_spacing",      label = "Bar Edge Spacing",         kind = "int",  step = 2,  min = 0,   max = 50 },
+            { key = "player_bar_blur",         label = "Player Bar Blur",          kind = "bool" },
+            { key = "player_bar_blur_amount",  label = "Bar Blur Amount",          kind = "int",  step = 5,  min = 0,   max = 100 },
+            { key = "player_bar_tint_enabled", label = "Player Bar Tint",          kind = "bool" },
+            { key = "player_bar_tint",         label = "Tint Opacity (0-10)",      kind = "int",  step = 1,  min = 0,   max = 10 },
+            { key = "player_bar_tint_color",   label = "Bar Tint Color",           kind = "str_enum", choices = { "#000000", "#101018", "#1a1026", "#0a1a2a", "#1a0a14", "#1f2937" } },
+            { key = "hide_ui_enabled",         label = "Hide UI Feature",          kind = "bool" },
             { key = "performance_mode",        label = "Performance Mode",         kind = "bool" },
         },
     },
@@ -804,6 +831,7 @@ local function adjust_item(item, dir)
         opts[item.key] = item.choices[((cur_i - 1 + dir) % #item.choices) + 1]
     end
     if item.key == "animated_artwork_fps" then restart_art_timer() end
+    if item.key == "backdrop_enabled" or item.key == "backdrop_style" then sync_kawarp_shader() end
     update_animated_artwork()
 end
 
@@ -820,6 +848,68 @@ local function is_audio_only()
     return has_audio
 end
 
+-- ─── Kawarp-AGSL GLSL Shader Lifecycle & 1.8s Playback-Reactive Ramp ────────
+local KAWARP_SHADER_PATH = mp.command_native({ "expand-path", "~~/shaders/kawarp.glsl" })
+local kawarp_active = false
+local kw_phase, kw_last_w = 0, 0
+local kw_vel_init, kw_vel_target, kw_ramp_start, kw_ramp_dur = 1.0, 1.0, 0.0, 1.8
+
+local function kawarp_ramp_velocity(now_w)
+    if kw_ramp_dur <= 0 then return kw_vel_target end
+    local p = clamp((now_w - kw_ramp_start) / kw_ramp_dur, 0, 1)
+    p = p * p * (3 - 2 * p)
+    return kw_vel_init + (kw_vel_target - kw_vel_init) * p
+end
+
+local function sync_kawarp_shader()
+    local want = opts.backdrop_enabled and (opts.backdrop_style == 0) and is_audio_only() and (mp.get_property("current-vo") == "gpu-next")
+    local list = mp.get_property_native("glsl-shaders") or {}
+    local idx = nil
+    for i, s in ipairs(list) do
+        if s == KAWARP_SHADER_PATH or s:lower():find("kawarp%.glsl$") then idx = i; break end
+    end
+    if want and not idx then
+        list[#list + 1] = KAWARP_SHADER_PATH
+        mp.set_property_native("glsl-shaders", list)
+        kawarp_active = true
+    elseif (not want) and idx then
+        table.remove(list, idx)
+        mp.set_property_native("glsl-shaders", list)
+        kawarp_active = false
+    else
+        kawarp_active = want
+    end
+end
+
+local function update_kawarp_uniforms(now_w, paused)
+    if not kawarp_active then return end
+    if kw_last_w == 0 then kw_last_w = now_w end
+    local dt = clamp(now_w - kw_last_w, 0, 0.1)
+    kw_last_w = now_w
+
+    local target = (opts.backdrop_playback_reactive and paused) and 0.0 or 1.0
+    if target ~= kw_vel_target then
+        kw_vel_init = kawarp_ramp_velocity(now_w)
+        kw_vel_target = target
+        kw_ramp_start = now_w
+    end
+    local vel = kawarp_ramp_velocity(now_w)
+    local spd = clamp((opts.backdrop_speed or 175) / 100.0, 0.0, 5.0)
+    kw_phase = kw_phase + dt * vel * spd
+
+    local dither = opts.performance_mode and 0.0 or clamp((opts.backdrop_dithering or 15) / 1000.0, 0.0, 0.1)
+    local bright = clamp(1.0 - (opts.backdrop_darken or 80) * 0.0045, 0.2, 1.5)
+    local shader_opts = mp.get_property_native("glsl-shader-opts") or {}
+    shader_opts["kawarp/kw_warp"]     = string.format("%.4f", clamp((opts.backdrop_warp or 100) / 100.0, 0.0, 2.0))
+    shader_opts["kawarp/kw_time"]     = string.format("%.4f", kw_phase)
+    shader_opts["kawarp/kw_scale"]    = string.format("%.4f", clamp((opts.backdrop_scale or 100) / 100.0, 0.1, 4.0))
+    shader_opts["kawarp/kw_sat"]      = string.format("%.4f", clamp((opts.backdrop_saturation or 125) / 100.0, 0.0, 4.0))
+    shader_opts["kawarp/kw_contrast"] = string.format("%.4f", clamp((opts.backdrop_contrast or 125) / 100.0, 0.0, 3.0))
+    shader_opts["kawarp/kw_bright"]   = string.format("%.4f", bright)
+    shader_opts["kawarp/kw_dither"]   = string.format("%.4f", dither)
+    mp.set_property_native("glsl-shader-opts", shader_opts)
+end
+
 -- ─── Rendering ──────────────────────────────────────────────────────────────
 local function render_frame()
     if not is_audio_only() and not menu_open then
@@ -833,7 +923,9 @@ local function render_frame()
     local t = get_synced_time()
     local now_w = mp.get_time()
 
-    -- 1. Dynamic Ambient Backdrop
+    if kawarp_active then update_kawarp_uniforms(now_w, sync_paused) end
+
+    -- 1. Dynamic Ambient Backdrop (and Kawarp Tint Overlay)
     if opts.lyrics_enabled and opts.backdrop_enabled and #lines > 0 then
         local dark_a = alpha_hex(clamp(opts.backdrop_darken * (opts.backdrop_opacity / 100), 0, 95))
         local tint_bgr = hex_to_ass_bgr(opts.player_bar_tint_color)
@@ -841,20 +933,21 @@ local function render_frame()
             "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&H%s&\\1a&H%s&}m 0 0 l %d 0 l %d %d l 0 %d{\\p0}",
             tint_bgr, dark_a, W, W, H, H
         )
-        if opts.backdrop_style == 0 and not opts.performance_mode then
-            local spd = clamp(opts.backdrop_speed / 175.0, 0.2, 3.0)
+        if opts.backdrop_style <= 1 and not opts.performance_mode then
+            local spd = clamp(opts.backdrop_speed / 175.0, 0.0, 3.0)
             local warp = clamp(opts.backdrop_warp / 100.0, 0, 2.0)
+            local blur_p = clamp((opts.backdrop_blur_passes or 6) * 8, 20, 140)
             local gx1 = 80 + math.floor(45 * warp * math.sin(now_w * 0.45 * spd))
             local gy1 = 150 + math.floor(35 * warp * math.cos(now_w * 0.35 * spd))
             local gx2 = 520 + math.floor(55 * warp * math.cos(now_w * 0.30 * spd))
             local gy2 = 200 + math.floor(40 * warp * math.sin(now_w * 0.40 * spd))
-            local ga1 = alpha_hex(clamp(24 + (opts.backdrop_playback_reactive and not sync_paused and 4 * math.sin(now * 2.1) or 0), 10, 42))
-            local ga2 = alpha_hex(18)
+            local ga1 = alpha_hex(clamp(math.floor((opts.backdrop_tint_intensity or 15) * 1.4) + (opts.backdrop_playback_reactive and not sync_paused and 4 * math.sin(now * 2.1) or 0), 8, 45))
+            local ga2 = alpha_hex(clamp(math.floor((opts.backdrop_tint_intensity or 15) * 1.1), 6, 38))
             b_ass = b_ass .. string.format(
-                "\n{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\blur90\\1c&HFF9966&\\1a&H%s&}%s{\\p0}" ..
-                "\n{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\blur100\\1c&HAA66FF&\\1a&H%s&}%s{\\p0}",
-                ga1, rounded_rect_path(gx1, gy1, 560, 360, 160),
-                ga2, rounded_rect_path(gx2, gy2, 520, 340, 160)
+                "\n{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\blur%d\\1c&HFF9966&\\1a&H%s&}%s{\\p0}" ..
+                "\n{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\blur%d\\1c&HAA66FF&\\1a&H%s&}%s{\\p0}",
+                blur_p, ga1, rounded_rect_path(gx1, gy1, 560, 360, 160),
+                blur_p + 10, ga2, rounded_rect_path(gx2, gy2, 520, 340, 160)
             )
         end
         osd_backdrop.res_x, osd_backdrop.res_y = W, H
@@ -874,7 +967,7 @@ local function render_frame()
 
         local scale_pct = clamp(opts.lyrics_font_size, 50, 200) / 100.0
         local base_fs = math.floor(42 * scale_pct + 0.5)
-        local is_radiant = (opts.lyrics_style == 2)
+        local is_radiant = (opts.lyrics_alignment == 0)
         local align = is_radiant and 4 or 5
         local x_pos = is_radiant and 110 or (W / 2)
         local center_y = H * 0.46
@@ -907,10 +1000,11 @@ local function render_frame()
                         if opts.lyrics_glow_enabled and not opts.performance_mode then blur = math.max(1, opts.text_glow / 18) end
                     end
 
-                    local line_align = (item.singer == "v2") and 6 or align
-                    local line_x = (item.singer == "v2") and (W - 110) or x_pos
-                    local line_col = (item.singer == "v2") and "&HFFD6A5&" or "&HFFFFFF&"
-                    local line_fs = (item.singer == "bg") and math.floor(fs * 0.80) or fs
+                    local use_ctx = opts.context_aware_lyrics
+                    local line_align = (use_ctx and item.singer == "v2") and 6 or align
+                    local line_x = (use_ctx and item.singer == "v2") and (W - 110) or x_pos
+                    local line_col = (use_ctx and item.singer == "v2") and "&HFFD6A5&" or "&HFFFFFF&"
+                    local line_fs = (use_ctx and item.singer == "bg") and math.floor(fs * 0.80) or fs
 
                     if is_active and opts.bubbled_lyrics then
                         local bw = math.min(W - 180, math.max(260, #utf8_chars(item.text) * line_fs * 0.56 + 44))
@@ -920,7 +1014,7 @@ local function render_frame()
                     end
                     local rendered_text = ass_escape(item.text)
                     local glow_text = ass_escape(item.text)
-                    local has_words = is_active and opts.karaoke_enabled and item.words and #item.words > 0
+                    local has_words = is_active and opts.karaoke_enabled and (opts.lyrics_style >= 1) and item.words and #item.words > 0
                     if has_words then
                         rendered_text = karaoke_ass(item.words, t, line_col)
                         glow_text = glow_ass(item.words, t, line_col, clamp(opts.text_glow, 10, 75))
@@ -934,7 +1028,7 @@ local function render_frame()
                     end
                     table.insert(ass_lines, string.format(
                         "{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\b%d\\i%d\\bord0\\shad1\\blur%.1f\\1c%s\\1a&H%s&}%s",
-                        line_align, line_x, y + lift, opts.font_name, line_fs, is_active and 1 or 0, (item.singer == "bg") and 1 or 0, is_active and 0 or blur, line_col, alpha, rendered_text
+                        line_align, line_x, y + lift, opts.font_name, line_fs, is_active and 1 or 0, (use_ctx and item.singer == "bg") and 1 or 0, is_active and 0 or blur, line_col, alpha, rendered_text
                     ))
                     if is_active and opts.translate_lyrics and item.trans then
                         table.insert(ass_lines, string.format("{\\an%d\\pos(%.0f,%.0f)\\fn%s\\fs%d\\bord0\\shad1\\1c&HE0E0E0&\\1a&H28&}%s", line_align, line_x, y + lift + math.floor(line_fs * 0.72), opts.font_name, math.floor(line_fs * 0.56), ass_escape(item.trans)))
@@ -953,13 +1047,28 @@ local function render_frame()
         osd_lyrics:update()
     end
 
-    -- 3. Docked Bottom Bar (all buttons integrated, nothing floating)
+    -- 3. Docked / Floating Player Bar (all buttons integrated)
     local bar_parts = {}
-    if opts.player_bar_visible or opts.integrated_seek_bar or menu_open then
-        local bw = W
-        local bx = 0
-        local bh, by = BAR_H, H - BAR_H
-        local bar_a = alpha_hex(opts.player_bar_tint_enabled and clamp(78 + opts.player_bar_tint, 50, 96) or 85)
+    local show_bar = opts.player_bar_visible or opts.integrated_seek_bar or menu_open
+    if show_bar and opts.hide_ui_enabled and (not menu_open) and (not audio_menu_open) and ((now_w - last_mouse_wall) > 3.5) and (not opts.player_bar_visible) then
+        show_bar = false
+    end
+    local bar_pad = opts.floating_player_bar and clamp(opts.player_bar_spacing or 10, 0, 50) or 0
+    local bar_rad = opts.floating_player_bar and clamp(opts.player_bar_radius or 5, 0, 50) or 0
+    local bx = bar_pad
+    local bw = W - bar_pad * 2
+    local bh = BAR_H
+    local by = H - bh - (opts.floating_player_bar and math.floor(bar_pad * 0.5) or 0)
+    local btn_y = by + 10
+    local aud_x = opts.one_handed_mode and (bx + 18) or (bx + bw - 422)
+    local lyr_x = opts.one_handed_mode and (bx + 174) or (bx + bw - 264)
+    local gear_x = opts.one_handed_mode and (bx + 274) or (bx + bw - 162)
+    AUD_BTN_X, AUD_BTN_Y = aud_x, btn_y
+    LYR_BTN_X, LYR_BTN_Y = lyr_x, btn_y
+    GEAR_X, GEAR_Y = gear_x, btn_y
+    if show_bar then
+        local tint_pct = opts.player_bar_tint_enabled and clamp(55 + (opts.player_bar_tint or 5) * 4, 40, 96) or 82
+        local bar_a = alpha_hex(tint_pct)
         local dur = mp.get_property_number("duration") or 1
         local pct = clamp(now / math.max(1, dur), 0, 1)
         local prog_col = "FFFFFF"
@@ -968,23 +1077,34 @@ local function render_frame()
             elseif track_quality:find("AV3A") or track_quality:find("EAC3") or track_quality:find("AC4") then prog_col = "FFAA55" end
         end
         local info_txt = track_title ~= "" and (track_title .. (track_artist ~= "" and (" — " .. track_artist) or "")) or "Playing"
+        local seek_x0 = bx + 18
+        local seek_w = bw - 36
+        local seek_y = opts.integrated_seek_bar and (by + 2) or (by + bh - 14)
+        local seek_h = opts.progress_pill and 6 or 4
+        local fill_w = math.max(6, seek_w * pct)
+        local bar_shape = (bar_rad > 0) and rounded_rect_path(bx, by, bw, bh, math.min(bar_rad, 28)) or string.format("m %d %d l %d %d l %d %d l %d %d", bx, by, bx + bw, by, bx + bw, by + bh, bx, by + bh)
+        local seek_bg = opts.progress_pill and rounded_rect_path(seek_x0, seek_y, seek_w, seek_h, 3) or string.format("m %d %d l %d %d l %d %d l %d %d", seek_x0, seek_y, seek_x0 + seek_w, seek_y, seek_x0 + seek_w, seek_y + seek_h, seek_x0, seek_y + seek_h)
+        local seek_fg = opts.progress_pill and rounded_rect_path(seek_x0, seek_y, fill_w, seek_h, 3) or string.format("m %d %d l %.1f %d l %.1f %d l %d %d", seek_x0, seek_y, seek_x0 + fill_w, seek_y, seek_x0 + fill_w, seek_y + seek_h, seek_x0, seek_y + seek_h)
+        local blur_tag = (opts.player_bar_blur and not opts.performance_mode) and string.format("\\blur%.1f", clamp((opts.player_bar_blur_amount or 15) / 10.0, 0, 10)) or ""
+        local title_x = opts.one_handed_mode and (bx + 432) or (bx + 20)
+        local qual_x = opts.one_handed_mode and (bx + bw - 20) or (aud_x - 14)
         table.insert(bar_parts, string.format(
-            "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&H%s&\\1a&H%s&}m 0 %d l %d %d l %d %d l 0 %d{\\p0}\n" ..
-            "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&H444455&\\1a&H40&}m 18 %d l %d %d l %d %d l 18 %d{\\p0}\n" ..
-            "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&H%s&\\1a&H00&}m 18 %d l %.1f %d l %.1f %d l 18 %d{\\p0}\n" ..
-            "{\\an4\\pos(20,%d)\\fn%s\\fs19\\b1\\bord0\\1c&HFFFFFF&}%s\n" ..
-            "{\\an6\\pos(844,%d)\\fn%s\\fs15\\bord0\\1c&HBBBBCC&}%s\n" ..
+            "{\\an7\\pos(0,0)\\p1\\bord0\\shad0%s\\1c&H%s&\\1a&H%s&}%s{\\p0}\n" ..
+            "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&H444455&\\1a&H40&}%s{\\p0}\n" ..
+            "{\\an7\\pos(0,0)\\p1\\bord0\\shad0\\1c&H%s&\\1a&H00&}%s{\\p0}\n" ..
+            "{\\an4\\pos(%d,%d)\\fn%s\\fs19\\b1\\bord0\\1c&HFFFFFF&}%s\n" ..
+            "{\\an6\\pos(%d,%d)\\fn%s\\fs15\\bord0\\1c&HBBBBCC&}%s\n" ..
             "{\\an7\\pos(0,0)\\p1\\bord0\\1c&H%s&\\1a&H25&}%s{\\p0}\n" ..
             "{\\an5\\pos(%.0f,%.0f)\\fn%s\\fs14\\b1\\bord0\\1c&HFFFFFF&}🔊 Audio Out\n" ..
             "{\\an7\\pos(0,0)\\p1\\bord0\\1c&H%s&\\1a&H25&}%s{\\p0}\n" ..
             "{\\an5\\pos(%.0f,%.0f)\\fn%s\\fs14\\b1\\bord0\\1c&HFFFFFF&}Lyrics %s\n" ..
             "{\\an7\\pos(0,0)\\p1\\bord0\\1c&H%s&\\1a&H25&}%s{\\p0}\n" ..
             "{\\an5\\pos(%.0f,%.0f)\\fn%s\\fs14\\b1\\bord0\\1c&HFFFFFF&}⚙ Settings",
-            hex_to_ass_bgr(opts.player_bar_tint_color), bar_a, by, W, by, W, H, H,
-            H - 14, W - 18, H - 14, W - 18, H - 9, H - 9,
-            prog_col, H - 14, 18 + math.max(4, (W - 36) * pct), H - 14, 18 + math.max(4, (W - 36) * pct), H - 9, H - 9,
-            by + 24, opts.font_name, ass_escape(info_txt),
-            by + 24, opts.font_name, ass_escape(track_quality),
+            blur_tag, hex_to_ass_bgr(opts.player_bar_tint_color), bar_a, bar_shape,
+            seek_bg,
+            prog_col, seek_fg,
+            title_x, by + 24, opts.font_name, ass_escape(info_txt),
+            qual_x, by + 24, opts.font_name, ass_escape(track_quality),
             audio_menu_open and "3A5F8A" or "252536", rounded_rect_path(AUD_BTN_X, AUD_BTN_Y, AUD_BTN_W, AUD_BTN_H, 6),
             AUD_BTN_X + AUD_BTN_W / 2, AUD_BTN_Y + AUD_BTN_H / 2, opts.font_name,
             opts.lyrics_enabled and "2A6F4E" or "333344", rounded_rect_path(LYR_BTN_X, LYR_BTN_Y, LYR_BTN_W, LYR_BTN_H, 6),
@@ -1073,10 +1193,27 @@ local function render_frame()
             table.insert(m_ass, string.format("{\\an4\\pos(%d,%d)\\fn%s\\fs18\\b%d\\bord0\\1c&H%s&}%s", MX + 36, ry + (ROW_H - 4) / 2, opts.font_name, sel and 1 or 0, sel and "FFFFFF" or "CCCCDD", ass_escape(item.label)))
             local val = opts[item.key]
             local val_str = item.kind == "bool" and (val and "ON" or "OFF") or (item.kind == "enum" and (item.choices[val] or tostring(val)) or tostring(val))
-            local pill_x, pill_w = MX + MW - 220, 184
-            local pill_col = (item.kind == "bool" and val) and "2A6F4E" or "262638"
-            table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H%s&\\1a&H30&}%s{\\p0}", pill_col, rounded_rect_path(pill_x, ry + 4, pill_w, ROW_H - 12, 7)))
-            table.insert(m_ass, string.format("{\\an5\\pos(%d,%d)\\fn%s\\fs16\\b1\\bord0\\1c&H%s&}%s", pill_x + pill_w / 2, ry + (ROW_H - 4) / 2, opts.font_name, sel and "66D9FF" or "EEEEEE", ass_escape(val_str)))
+            local pill_x, pill_w = MX + MW - 246, 206
+            if item.kind == "bool" then
+                local pill_col = val and "2A6F4E" or "262638"
+                table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H%s&\\1a&H30&}%s{\\p0}", pill_col, rounded_rect_path(pill_x, ry + 4, pill_w, ROW_H - 12, 7)))
+                table.insert(m_ass, string.format("{\\an5\\pos(%d,%d)\\fn%s\\fs16\\b1\\bord0\\1c&H%s&}%s", pill_x + pill_w / 2, ry + (ROW_H - 4) / 2, opts.font_name, sel and "66D9FF" or "EEEEEE", ass_escape(val_str)))
+            else
+                -- Stepper pill: [-] [ value ] [+]
+                table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H222233&\\1a&H20&}%s{\\p0}", rounded_rect_path(pill_x, ry + 4, 34, ROW_H - 12, 6)))
+                table.insert(m_ass, string.format("{\\an5\\pos(%d,%d)\\fn%s\\fs17\\b1\\bord0\\1c&HBBBBDD&}−", pill_x + 17, ry + (ROW_H - 4) / 2, opts.font_name))
+                table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H262638&\\1a&H30&}%s{\\p0}", rounded_rect_path(pill_x + 38, ry + 4, pill_w - 76, ROW_H - 12, 6)))
+                table.insert(m_ass, string.format("{\\an5\\pos(%d,%d)\\fn%s\\fs15\\b1\\bord0\\1c&H%s&}%s", pill_x + pill_w / 2, ry + (ROW_H - 4) / 2, opts.font_name, sel and "66D9FF" or "EEEEEE", ass_escape(val_str)))
+                table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H222233&\\1a&H20&}%s{\\p0}", rounded_rect_path(pill_x + pill_w - 34, ry + 4, 34, ROW_H - 12, 6)))
+                table.insert(m_ass, string.format("{\\an5\\pos(%d,%d)\\fn%s\\fs17\\b1\\bord0\\1c&HBBBBDD&}+", pill_x + pill_w - 17, ry + (ROW_H - 4) / 2, opts.font_name))
+            end
+        end
+        if #items > VISIBLE_ROWS then
+            local sb_x, sb_y, sb_h = MX + MW - 16, ROW_Y0, VISIBLE_ROWS * ROW_H - 4
+            local thumb_h = math.max(24, sb_h * (VISIBLE_ROWS / #items))
+            local thumb_y = sb_y + (sb_h - thumb_h) * (menu_scroll / math.max(1, #items - VISIBLE_ROWS))
+            table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H222232&\\1a&H50&}%s{\\p0}", rounded_rect_path(sb_x, sb_y, 6, sb_h, 3)))
+            table.insert(m_ass, string.format("{\\an7\\pos(0,0)\\p1\\bord0\\1c&H66D9FF&\\1a&H20&}%s{\\p0}", rounded_rect_path(sb_x, thumb_y, 6, thumb_h, 3)))
         end
 
         -- Footer buttons: Save / Reset / Scroll info
@@ -1175,7 +1312,7 @@ local function on_mouse_click()
             end
         end
     end
-    -- Rows (left half = decrement for numbers, right half = increment/toggle)
+    -- Rows ([-] decrements, [+] or right side increments, bool toggles)
     for row = 1, VISIBLE_ROWS do
         local ry = ROW_Y0 + (row - 1) * ROW_H
         if y >= ry and y <= ry + ROW_H and x >= MX + 22 and x <= MX + MW - 22 then
@@ -1183,8 +1320,17 @@ local function on_mouse_click()
             local item = TABS[menu_tab].items[i]
             if item then
                 menu_idx = i
-                local pill_mid = MX + MW - 128
-                local dir = (item.kind == "int" and x < pill_mid) and -1 or 1
+                local pill_x, pill_w = MX + MW - 246, 206
+                local dir = 1
+                if item.kind ~= "bool" then
+                    if x >= pill_x and x <= pill_x + 38 then
+                        dir = -1
+                    elseif x < pill_x and x < (MX + MW / 2) then
+                        dir = -1
+                    elseif x >= pill_x + 38 and x < pill_x + pill_w / 2 then
+                        dir = -1
+                    end
+                end
                 adjust_item(item, dir)
                 render_frame()
             end
@@ -1267,6 +1413,7 @@ mp.register_event("file-loaded", function()
     sync_paused = mp.get_property_bool("pause") or false
     sync_speed = mp.get_property_number("speed") or 1.0
     load_lyrics_for_current_track()
+    sync_kawarp_shader()
     if render_timer then render_timer:kill() end
     render_timer = mp.add_periodic_timer(opts.performance_mode and 0.06 or 0.016, render_frame)
     restart_art_timer()
@@ -1277,6 +1424,16 @@ end)
 mp.register_event("end-file", function()
     if render_timer then render_timer:kill(); render_timer = nil end
     if art_timer then art_timer:kill(); art_timer = nil end
+    if kawarp_active then
+        local list = mp.get_property_native("glsl-shaders") or {}
+        for i = #list, 1, -1 do
+            if list[i] == KAWARP_SHADER_PATH or list[i]:lower():find("kawarp%.glsl$") then
+                table.remove(list, i)
+            end
+        end
+        mp.set_property_native("glsl-shaders", list)
+        kawarp_active = false
+    end
     osd_backdrop:remove()
     osd_lyrics:remove()
     osd_bar:remove()
