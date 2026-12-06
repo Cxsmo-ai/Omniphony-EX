@@ -22,7 +22,16 @@
 
 ## Overview
 
-**Omniphony EX** (`v1.3.1`) combines the patched `mpv` spatial audio player (`--ad=orender`, D3D11VA zero-copy GPU hardware decoding, Yaozhi English `uosc` UI, native Blu-ray BD-J & DVD ISO menus over local/HTTPS, remote ZIP64 `slice://` streaming with 1-hop Blu-ray `.clpi` `EP_map` keyframe seeking, and `radiant_lyrics.lua` for 60fps synced lyrics & animated cover art), the substantially extended **AVS3-P3 / Audio Vivid (`av3a_bridge` + `avs3a-rust`)** decoder, the **Sony 360 Reality Audio / MPEG-H 3D Audio (`mpegh_bridge`)** external-rendering decoder (`ittiam-systems/libmpegh` `-DLC_LEVEL_4=ON`), the **OxideAV Dolby AC-4 / AC-4 IMS** adapter (`omnifusion_ac4_adapter.dll`), the **Harletty `0.9.0`** bridges (`dolby`, `dts`, `iamf` with statically linked `libopus 1.5.2`), and the **`bridge_api 0.8.0` `orender.dll`** spatial runtime for **Omniphony Studio** (with SOFA HRTF binaural headphones, custom speaker layouts, native HOA1–HOA7, and head tracking).
+**Omniphony EX** (`v1.4.0`) combines the patched `mpv` spatial audio player (`--ad=orender`, D3D11VA zero-copy GPU hardware decoding, Yaozhi English `uosc` UI, native Blu-ray BD-J & DVD ISO menus over local/HTTPS, remote ZIP64 `slice://` streaming with 1-hop Blu-ray `.clpi` `EP_map` keyframe seeking, and zero-stutter 4K DoVi/HDR10 playback), the substantially extended **AVS3-P3 / Audio Vivid (`av3a_bridge` + `avs3a-rust`)** decoder, the **Sony 360 Reality Audio / MPEG-H 3D Audio (`mpegh_bridge`)** external-rendering decoder (`ittiam-systems/libmpegh` `-DLC_LEVEL_4=ON`), the **OxideAV Dolby AC-4 / AC-4 IMS** adapter (`omnifusion_ac4_adapter.dll`), the **Harletty `0.9.0`** bridges (`dolby`, `dts`, `iamf`), and the **`bridge_api 0.8.0` `orender.dll`** spatial runtime with **Native Meta XR Audio SDK v209.0 (`1.117.0`)**, **`15.1.12` (28-speaker)** virtual cinema layout, and per-DLL multi-bridge `input_codecs()` routing for **Omniphony Studio**.
+
+### What's New in `v1.4.0`
+
+- **Native Meta XR Audio SDK v209.0 (`1.117.0`) & 256-Sample Real-Time FIFO:** Integrates `MetaXRAudioUnity.dll` directly into `BinauralRenderer` with a lock-free `256`-sample FIFO for `40`-sample (`0.833 ms`) TrueHD frames, per-channel source-parameter caching, `4`-block silent-channel tail gating (`124.7 µs`/frame vs `833.3 µs` real-time budget), `orender_output_latency_samples` FFI export, and zero-reverb accurate headphone rendering.
+- **`15.1.12` Virtual Cinema Layout (`layouts/15.1.12.yaml`):** Full 28-speaker spatial bed (`15` ear-level + `LFE` + `12` overhead/height channels) rendered cleanly over headphones.
+- **`bridge_api 0.8.0` Per-DLL Multi-Bridge Routing:** Uses per-DLL `lib_header_from_path` + `input_codecs()` matching in `orender_engine` so all 6 spatial bridges (`harletty_dolby_bridge`, `harletty_dts_bridge`, `harletty_iamf_bridge`, `omnifusion_ac4_adapter`, `av3a_bridge`, `mpegh_bridge`) co-exist and route automatically without `abi_stable` singleton collisions.
+- **Zero-Stutter 4K DoVi / HDR10 Playback:** Updated `mpv.conf` (`framedrop=no`, `hr-seek-framedrop=no`, `scale/cscale/dscale=bilinear`, `hwdec-extra-frames=8`, `audio-buffer=0.5`), verified at `23.976024 fps` with `frame-drop-count: 0` and `avsync: 0.000010 s`.
+
+![Raw DSP Verification — Meta XR Audio v1.117.0 · 256-Sample FIFO · 15.1.12 Layout](assets/sharur_verified_dsp_evidence.png)
 
 ![Omniphony Studio streaming Audio Vivid via Omniphony EX](assets/omniphony_studio_av3a.png)
 
