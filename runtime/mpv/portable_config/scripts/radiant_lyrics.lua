@@ -320,9 +320,18 @@ local function load_lyrics_for_current_track()
         end
     end
 
-    if opts.lrc_url ~= "" then
-        mp.msg.info("Fetching LRC URL: " .. opts.lrc_url)
-        local raw = fetch_http_text(opts.lrc_url)
+    local target_lrc_url = opts.lrc_url
+    if target_lrc_url == "" and path:match("^https?://") then
+        local base = path:match("^(https?://[^/]+)")
+        local tid = path:match("[?&]s=(%d+)") or path:match("/play/(%d+)") or path:match("/stream/(%d+)")
+        if base and tid then
+            target_lrc_url = base .. "/lyric/" .. tid
+        end
+    end
+
+    if target_lrc_url ~= "" then
+        mp.msg.info("Fetching LRC URL: " .. target_lrc_url)
+        local raw = fetch_http_text(target_lrc_url)
         if raw then
             if raw:sub(1, 1) == "{" then
                 local ok, j = pcall(utils.parse_json, raw)
@@ -332,6 +341,7 @@ local function load_lyrics_for_current_track()
                     if #lines > 0 then
                         if type(j.tlyric) == "string" then attach_sub_lrc(lines, j.tlyric, "trans") end
                         if type(j.romalrc) == "string" then attach_sub_lrc(lines, j.romalrc, "roma") end
+                        mp.msg.info(string.format("Loaded %d remote NetEase lyric lines (karaoke=%s)", #lines, tostring(j.yrc ~= nil and j.yrc ~= "")))
                         toast("Loaded remote NetEase lyrics" .. (j.yrc and j.yrc ~= "" and " (karaoke)" or ""), 2)
                         return
                     end
