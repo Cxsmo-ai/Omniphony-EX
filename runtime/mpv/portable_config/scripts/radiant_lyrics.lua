@@ -190,6 +190,14 @@ local function strip_word_tags(text)
     return (text:gsub("<%d+:%d+[%.%:]%d+>", ""))
 end
 
+local function extract_singer_tag(text)
+    local singer, rest = text:match("^%s*(v%d+):%s*(.*)$")
+    if singer then return singer, rest end
+    local bg = text:match("^%s*%[bg%]%s*(.*)$") or text:match("^%s*bg:%s*(.*)$")
+    if bg then return "bg", bg end
+    return nil, text
+end
+
 local function parse_lrc(raw)
     if not raw or raw == "" then return {} end
     local parsed, offset_ms = {}, 0
@@ -230,14 +238,6 @@ local function parse_lrc(raw)
         end
     end
     return merged
-end
-
-local function extract_singer_tag(text)
-    local singer, rest = text:match("^%s*(v%d+):%s*(.*)$")
-    if singer then return singer, rest end
-    local bg = text:match("^%s*%[bg%]%s*(.*)$") or text:match("^%s*bg:%s*(.*)$")
-    if bg then return "bg", bg end
-    return nil, text
 end
 
 local function parse_yrc(raw)
